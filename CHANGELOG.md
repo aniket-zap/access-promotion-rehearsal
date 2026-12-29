@@ -53,10 +53,10 @@ breaks a shipped consumer — the package has never been published.
   shipped in the installed package and can be rerun, and CI runs it against the packed tarball
   (`examples/basic-app/scripts/smoke.mjs`).
 - **Docs that named things the package doesn't export.** The README's persisted module-field-catalog snippet imported
-  `createPgModuleFieldCatalogRepository` from `@zap-in/access` (it is exported from `@zap-in/access/adapters/backends/pg`), and
-  `createPgAdapter`'s `@example` imported from `@zap-in/access/adapters/pg`. TSDoc that ships in the `.d.ts` files no longer
-  describes Mongo, in-memory or framework adapters. A new test (`test/readme/doc-imports.test.ts`) checks every
-  documented `import` against the entry points' real exports.
+  `createPgModuleFieldCatalogRepository` from `@zap-in/access` (it is exported from
+  `@zap-in/access/adapters/backends/pg`), and `createPgAdapter`'s `@example` imported from `@zap-in/access/adapters/pg`.
+  TSDoc that ships in the `.d.ts` files no longer describes Mongo, in-memory or framework adapters. A new test
+  (`test/readme/doc-imports.test.ts`) checks every documented `import` against the entry points' real exports.
 - **`npm run build` starts from an empty `dist/`.** Only the ESM build cleaned its folder, so hash-named type chunks
   from earlier builds stayed in `dist/types/` and were packed into locally built tarballs. CI builds from a clean
   checkout and was not affected.
