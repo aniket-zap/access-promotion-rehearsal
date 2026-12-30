@@ -7,9 +7,9 @@
  * Usage:
  *   node scripts/promote.mjs <pr-number> [--repo owner/name] [--push]
  *
- * Without --push it only reports. --push needs an organization admin, who may
- * bypass the pull request ruleset on `main` (engineering-standards); it is never
- * forced. A push to `main` starts Publish, which the other maintainer approves.
+ * Without --push it only reports. --push is for the Promote workflow: the GitHub
+ * App it runs as is the only actor the `main` pull request ruleset lets through.
+ * The push is never forced, and it starts Publish, which needs its own approval.
  *
  * Exit codes: 0 ready or pushed, 1 refused or failed, 2 usage error.
  */
@@ -38,6 +38,9 @@ const fields = 'state,isDraft,baseRefName,headRefName,headRefOid,isCrossReposito
 const [owner, name] = repo.split('/');
 const query = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
   pullRequest(number:$number){reviewThreads(first:100){nodes{isResolved} pageInfo{hasNextPage}}}}}`;
+// In the workflow the token is the App's, so the person is passed in.
+const actor = process.env.PROMOTION_ACTOR || json(['api', 'user']).login;
+
 /** Reads the pull request as it is now and stops unless every check passes. */
 function evaluate() {
   const pr = json(['pr', 'view', String(number), '--repo', repo, '--json', fields]);
@@ -60,8 +63,13 @@ function evaluate() {
     '--slurp',
     `repos/${repo}/commits/${pr.headRefOid}/check-runs?per_page=100`,
   ]).flatMap((page) => page.check_runs);
+  const requiredChecks = json(['api', `repos/${repo}/rules/branches/${pr.baseRefName}`])
+    .filter((r) => r.type === 'required_status_checks')
+    .flatMap((r) => r.parameters.required_status_checks);
   const problems = promotionProblems({
     pr,
+    actor,
+    requiredChecks,
     checkRuns,
     compare: json(['api', `repos/${repo}/compare/${pr.baseRefName}...${pr.headRefOid}`]),
     // More than one page cannot be verified here, so it counts as unresolved.

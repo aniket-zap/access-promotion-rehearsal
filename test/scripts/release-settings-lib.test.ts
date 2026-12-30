@@ -296,27 +296,32 @@ describe('evaluateSettings', () => {
     expect(found[0]).toMatch(message);
   });
 
-  const repoAdmins = [{ actor_type: 'RepositoryRole', actor_id: 5 }];
-  const orgAdmins = [{ actor_type: 'OrganizationAdmin', actor_id: 1 }];
+  const appBypass = [{ actor_type: 'Integration', actor_id: 42 }];
+  const failingWith = (s: ReturnType<typeof variant>, promotionAppId: number | null) =>
+    evaluateSettings(s, { maintainers: MAINTAINERS, promotionAppId }).filter((r) => !r.ok);
 
-  it('rejects a repository admin bypass: the review, merge-method and CI rules no longer count', () => {
-    const found = failures(variant((s) => (ruleset(s, 'default-protection').bypass_actors = repoAdmins)));
+  it.each([
+    ['repository admins', 'RepositoryRole', 5],
+    ['organization admins', 'OrganizationAdmin', 1],
+  ])('rejects a bypass by %s on main', (_name, actor_type, actor_id) => {
+    const s = variant((v) => (ruleset(v, 'default-protection').bypass_actors = [{ actor_type, actor_id }]));
+    const found = failingWith(s, 42);
     expect(found).toHaveLength(3);
-    expect(found.join('\n')).toContain(
-      '"default-protection" can be bypassed by more than organization admins'
-    );
+    expect(found.map((r) => r.detail).join()).toContain('can be bypassed by more than the promotion App');
   });
 
-  it('accepts an organization admin bypass on main, for the release fast-forward', () => {
-    expect(failures(variant((s) => (ruleset(s, 'default-protection').bypass_actors = orgAdmins)))).toEqual(
-      []
-    );
+  it('accepts a bypass by the configured promotion App on main', () => {
+    const s = variant((v) => (ruleset(v, 'default-protection').bypass_actors = appBypass));
+    expect(failingWith(s, 42)).toEqual([]);
   });
 
-  it('rejects an organization admin bypass on dev', () => {
-    expect(failures(variant((s) => (ruleset(s, 'dev-protection').bypass_actors = orgAdmins)))).not.toEqual(
-      []
-    );
+  it.each<[string, string, number | null]>([
+    ['no App is configured', 'default-protection', null],
+    ['it is another App', 'default-protection', 7],
+    ['the ruleset covers dev', 'dev-protection', 42],
+  ])('rejects the App bypass when %s', (_name, target, promotionAppId) => {
+    const s = variant((v) => (ruleset(v, target).bypass_actors = appBypass));
+    expect(failingWith(s, promotionAppId)).not.toEqual([]);
   });
 
   it('fails the four ruleset checks when rulesets cannot be read', () => {

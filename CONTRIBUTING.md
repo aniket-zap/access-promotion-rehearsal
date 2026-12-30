@@ -25,7 +25,7 @@ Security issues are not reported through pull requests or public issues; see
 
 Work on a branch cut from `dev` and open the pull request against `dev`. Code then flows `dev` → `main` by
 pull request: `main` accepts pull requests only from `dev` (the `branch-source` check enforces this). Pull requests into `dev` are rebase-merged. Promotions are
-fast-forwards pushed by an organization admin with `scripts/promote.mjs`; there are no merge commits.
+fast-forwards made by the Promote workflow (`scripts/promote.mjs`); there are no merge commits.
 
 ## Workflow
 
@@ -83,6 +83,7 @@ tooling (not covered by the root lint/test commands) — see its own README.
 
 ## Testing the branch rules
 
-After changing a ruleset on `main`, run `node scripts/test-promotion-rules.mjs` (repository admin). It copies the
-rules to a temporary branch, checks that force, delete and merge-commit pushes are refused and that only an
-organization admin can fast-forward, then cleans up. Run it as an organization admin to test the allowed push.
+After changing a ruleset on `main`, run `node scripts/test-promotion-rules.mjs --app-id <promotion App ID>`
+(repository admin). It copies the
+rules to a temporary branch, checks that your own force, delete, merge-commit and fast-forward pushes are all
+refused, has the Promote workflow confirm that only the App can fast-forward, then cleans up.

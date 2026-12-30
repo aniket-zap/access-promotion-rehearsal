@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  CHECKS,
-  GITHUB_ACTIONS_APP_ID,
-  promotionProblems,
-  type PromotionInput,
-} from '../../scripts/promote-lib.mjs';
+import { CHECKS, promotionProblems, type PromotionInput } from '../../scripts/promote-lib.mjs';
+
+const GITHUB_ACTIONS_APP_ID = 15368;
 
 const run = (id: number, name: string, conclusion: string, app = GITHUB_ACTIONS_APP_ID) => ({
   id,
@@ -26,10 +23,12 @@ function ready(): PromotionInput {
       reviews: [{ author: { login: 'second' }, state: 'APPROVED', commit: { oid: 'abc' } }],
       author: { is_bot: false },
     },
+    requiredChecks: CHECKS.map((context) => ({ context, integration_id: GITHUB_ACTIONS_APP_ID })),
     checkRuns: CHECKS.map((name, i) => run(i + 10, name, 'success')),
     compare: { status: 'ahead', behind_by: 0 },
     unresolvedThreads: 0,
     headMessage: 'feat: something',
+    actor: 'first',
     lastPush: { after: 'abc', actor: 'first' },
     maintainers: ['first', 'second'],
   };
@@ -85,6 +84,17 @@ describe('promotionProblems', () => {
       (i) => (i.checkRuns[0] = run(10, 'test', 'success', 1)),
       /checks not green: test/,
     ],
+    [
+      'a check the rules pin to no App',
+      (i) => (i.requiredChecks[0] = { context: 'test' }),
+      /checks not green: test/,
+    ],
+    [
+      'a further check the rules require',
+      (i) => i.requiredChecks.push({ context: 'extra', integration_id: GITHUB_ACTIONS_APP_ID }),
+      /checks not green: extra/,
+    ],
+    ['a runner who is not a maintainer', (i) => (i.actor = 'third'), /not a maintainer/],
     ['a pull request opened by a bot', (i) => (i.pr.author.is_bot = true), /a bot opened/],
     ['a skip marker', (i) => (i.headMessage = 'chore: x [skip ci]'), /skip marker/],
   ])('refuses %s', (_name, change, message) => {

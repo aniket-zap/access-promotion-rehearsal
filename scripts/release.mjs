@@ -212,7 +212,7 @@ function prepare(bump) {
     `release: pushed ${branch} with package.json, package-lock.json and CHANGELOG.md at ${version}.\n` +
       `Open the pull request into dev:\n` +
       `  gh pr create --base dev --head ${branch} --title "release: v${version}"\n` +
-      'After it merges, open a pull request from dev into main; an organization admin promotes it. The push to\n' +
+      'After it merges, open a pull request from dev into main; and run the Promote workflow. The push to\n' +
       "main starts Publish; the other maintainer approves it, and the workflow tags the release. Don't tag by hand."
   );
 }

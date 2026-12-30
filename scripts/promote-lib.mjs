@@ -1,32 +1,33 @@
 /**
  * Pure checks for a fast-forward promotion (`dev` -> `main`).
- * The organization admin who runs `promote.mjs --push` bypasses the pull request
- * ruleset, so everything that ruleset would have enforced is checked here. No I/O.
+ * The App that runs `promote.mjs --push` bypasses the pull request ruleset, so
+ * everything that ruleset would have enforced is checked here. No I/O.
  */
 
 export const SOURCE_OF = { main: 'dev' };
 export const CHECKS = ['test', 'denylist', 'install-smoke', 'example-smoke', 'branch-source'];
-/** The rulesets accept a required check only from GitHub Actions; so does this. */
-export const GITHUB_ACTIONS_APP_ID = 15368;
 const VERDICTS = ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'];
 const SKIP_MARKER = /\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|skip-checks: ?true/i;
 
 /**
  * Every reason the pull request must not be promoted; empty when it may be.
  *
- * @param input `{ pr, checkRuns, compare, unresolvedThreads, headMessage, lastPush, maintainers }`
+ * @param input `{ pr, requiredChecks, checkRuns, compare, unresolvedThreads, headMessage, actor, lastPush, maintainers }`
  */
 export function promotionProblems({
   pr,
+  requiredChecks,
   checkRuns,
   compare,
   unresolvedThreads,
   headMessage,
+  actor,
   lastPush,
   maintainers,
 }) {
   const problems = [];
   if (pr.state !== 'OPEN' || pr.isDraft) problems.push('the pull request is not open and ready for review');
+  if (!maintainers.includes(actor)) problems.push(`${actor} is not a maintainer`);
   // GitHub asks for one more approval when Copilot opens a pull request on its own; refuse bot authors instead.
   if (pr.author.is_bot) problems.push('a bot opened the pull request; a maintainer must open it');
   const source = SOURCE_OF[pr.baseRefName];
@@ -38,7 +39,8 @@ export function promotionProblems({
 
   // Each reviewer's latest verdict counts; comments and drafts do not replace a verdict.
   const verdicts = new Map();
-  for (const r of pr.reviews) if (VERDICTS.includes(r.state)) verdicts.set(r.author.login, r);
+  const ordered = [...pr.reviews].sort((a, b) => String(a.submittedAt).localeCompare(String(b.submittedAt)));
+  for (const r of ordered) if (VERDICTS.includes(r.state)) verdicts.set(r.author.login, r);
   if ([...verdicts.values()].some((r) => r.state === 'CHANGES_REQUESTED'))
     problems.push('a reviewer has requested changes');
   if (lastPush.after !== pr.headRefOid)
@@ -51,9 +53,11 @@ export function promotionProblems({
   if (!approved) problems.push('no approval of the current head from a maintainer who did not push it');
   if (unresolvedThreads > 0) problems.push(`${unresolvedThreads} unresolved review thread(s)`);
 
-  // The newest GitHub Actions run of each name decides, so a rerun replaces an earlier failure.
-  const failing = CHECKS.filter((name) => {
-    const runs = checkRuns.filter((c) => c.name === name && c.app?.id === GITHUB_ACTIONS_APP_ID);
+  // Each check must come from the App the branch rules pin it to; its newest run decides.
+  const names = new Set([...CHECKS, ...requiredChecks.map((c) => c.context)]);
+  const failing = [...names].filter((name) => {
+    const issuer = requiredChecks.find((c) => c.context === name && c.integration_id)?.integration_id;
+    const runs = checkRuns.filter((c) => c.name === name && issuer && c.app?.id === issuer);
     const latest = runs.sort((a, b) => b.id - a.id)[0];
     return latest?.conclusion !== 'success';
   });

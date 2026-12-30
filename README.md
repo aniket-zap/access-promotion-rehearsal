@@ -54,17 +54,17 @@ Code flows `dev` → `main`, always by pull request:
 - **`main`** is what is released. It receives pull requests only from `dev`.
 
 Pull requests are merged with **rebase merge only**; there are no squash or merge commits. A release is a
-fast-forward of `main` to `dev`: once the `dev` → `main` pull request is approved and green, an organization admin runs
+fast-forward of `main` to `dev`: once the `dev` → `main` pull request is approved and green, a maintainer starts the
+**Promote** workflow with its number. It runs `scripts/promote.mjs`, which re-checks the approval of the exact head,
+threads, required checks and ancestry, and moves `main` with a GitHub App token. That App is the only actor allowed
+past the pull request rules; nobody can push to `main` by hand. To see what it would say without changing anything:
 
 ```sh
-git checkout dev && git pull
-node scripts/promote.mjs <pr-number>          # report only
-node scripts/promote.mjs <pr-number> --push   # fast-forward main
+node scripts/promote.mjs <pr-number>
 ```
 
-The script re-checks the approval, threads, checks and ancestry, and never forces. GitHub then marks the pull request
-merged. **Do not use the merge button on this pull request:** "Rebase and merge" rewrites the commits, and `main` can
-no longer be fast-forwarded. This follows `financebuddha/engineering-standards`.
+GitHub then marks the pull request merged. **Do not use the merge button on this pull request:** "Rebase and merge"
+rewrites the commits, and `main` can no longer be fast-forwarded.
 
 ## Wiring up a new project
 
@@ -983,7 +983,7 @@ npm run release:prepare -- minor   # patch | minor | major | X.Y.Z
    publishes.
 2. **Review.** Merge the release PR into `dev`, then open a pull request from `dev` into `main`, where the release is
    reviewed and approved.
-3. **Promote.** An organization admin runs `scripts/promote.mjs <pr-number> --push`. The push to `main` starts the **Publish** workflow
+3. **Promote.** A maintainer runs the **Promote** workflow with the pull request number. The push to `main` starts the **Publish** workflow
    (`.github/workflows/publish.yml`), using `main`'s workflow and code.
 4. **Approve.** Publish's `verify` job checks whether `main` holds an
    unpublished version (`scripts/publish-checks.mjs`). If `package.json`'s

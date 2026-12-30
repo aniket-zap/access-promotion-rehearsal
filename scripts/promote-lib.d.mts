@@ -1,6 +1,5 @@
 export const SOURCE_OF: Record<string, string>;
 export const CHECKS: string[];
-export const GITHUB_ACTIONS_APP_ID: number;
 
 export interface PromotionInput {
   pr: {
@@ -10,13 +9,15 @@ export interface PromotionInput {
     headRefName: string;
     headRefOid: string;
     isCrossRepository: boolean;
-    reviews: { author: { login: string }; state: string; commit?: { oid: string } }[];
+    reviews: { author: { login: string }; state: string; submittedAt?: string; commit?: { oid: string } }[];
     author: { is_bot: boolean };
   };
+  requiredChecks: { context: string; integration_id?: number }[];
   checkRuns: { id: number; name: string; conclusion: string | null; app: { id: number } }[];
   compare: { status: string; behind_by: number };
   unresolvedThreads: number;
   headMessage: string;
+  actor: string;
   lastPush: { after: string; actor: string };
   maintainers: string[];
 }

@@ -60,5 +60,5 @@ export const REQUIRED_CHECKS: Readonly<Record<'main', readonly string[]>>;
  */
 export function evaluateSettings(
   snapshot: SettingsSnapshot,
-  options: { maintainers: readonly string[] }
+  options: { maintainers: readonly string[]; promotionAppId?: number | null }
 ): CheckResult[];
