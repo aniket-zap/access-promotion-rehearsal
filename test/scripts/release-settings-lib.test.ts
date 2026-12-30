@@ -53,6 +53,16 @@ function snapshot(owners: string[] = MAINTAINERS): SettingsSnapshot {
       ok: true,
       data: [
         {
+          name: 'linear-history',
+          target: 'branch',
+          enforcement: 'active',
+          bypass_actors: [],
+          conditions: {
+            ref_name: { include: ['refs/heads/dev', 'refs/heads/staging', 'refs/heads/main'], exclude: [] },
+          },
+          rules: [{ type: 'deletion' }, { type: 'non_fast_forward' }, { type: 'required_linear_history' }],
+        },
+        {
           name: 'release-tags',
           target: 'tag',
           enforcement: 'active',
@@ -64,21 +74,21 @@ function snapshot(owners: string[] = MAINTAINERS): SettingsSnapshot {
           target: 'branch',
           enforcement: 'active',
           conditions: { ref_name: { include: ['refs/heads/dev'], exclude: [] } },
-          rules: [pullRequest(['merge', 'squash']), requiredChecks(CI_CHECKS)],
+          rules: [pullRequest(['rebase']), requiredChecks(CI_CHECKS)],
         },
         {
           name: 'staging-protection',
           target: 'branch',
           enforcement: 'active',
           conditions: { ref_name: { include: ['refs/heads/staging'], exclude: [] } },
-          rules: [pullRequest(['merge']), requiredChecks([...CI_CHECKS, 'branch-source'])],
+          rules: [pullRequest(['rebase']), requiredChecks([...CI_CHECKS, 'branch-source'])],
         },
         {
           name: 'default-protection',
           target: 'branch',
           enforcement: 'active',
           conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } },
-          rules: [pullRequest(['merge']), requiredChecks([...CI_CHECKS, 'branch-source'])],
+          rules: [pullRequest(['rebase']), requiredChecks([...CI_CHECKS, 'branch-source'])],
         },
       ],
     },
@@ -181,18 +191,25 @@ describe('evaluateSettings', () => {
       /missing: main \(require_code_owner_review\)$/,
     ],
     [
-      'main allowing squash merges',
+      'main allowing merge commits',
       (s) => {
-        prParams(s, 'default-protection').allowed_merge_methods = ['merge', 'squash'];
+        prParams(s, 'default-protection').allowed_merge_methods = ['merge', 'rebase'];
       },
-      /main allows \[merge, squash\], expected \[merge\]/,
+      /main allows \[merge, rebase\], expected \[rebase\]/,
     ],
     [
       'staging with no merge-method limit, inheriting the repository settings',
       (s) => {
         delete prParams(s, 'staging-protection').allowed_merge_methods;
       },
-      /staging allows \[merge, squash, rebase\], expected \[merge\]/,
+      /staging allows \[merge, squash, rebase\], expected \[rebase\]/,
+    ],
+    [
+      'linear history that someone can bypass',
+      (s) => {
+        ruleset(s, 'linear-history').bypass_actors = [{ actor_type: 'RepositoryRole' }];
+      },
+      /dev can lose deletion, non_fast_forward, required_linear_history/,
     ],
     [
       'staging not requiring branch-source',

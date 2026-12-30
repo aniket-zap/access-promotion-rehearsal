@@ -37,7 +37,7 @@ function replies(overrides: Record<string, Reply> = {}): Record<string, Reply> {
       require_last_push_approval: true,
       required_review_thread_resolution: true,
       require_code_owner_review: true,
-      allowed_merge_methods: ['merge'],
+      allowed_merge_methods: ['rebase'],
     },
   };
   const checks = (extra: string[]) => ({
@@ -50,6 +50,7 @@ function replies(overrides: Record<string, Reply> = {}): Record<string, Reply> {
       ),
     },
   });
+  const history = ['deletion', 'non_fast_forward', 'required_linear_history'].map((type) => ({ type }));
   const codeowners = ['/.github/', '/scripts/', '/package.json', '/package-lock.json']
     .map((p) => `${p} ${OWNERS}`)
     .join('\n');
@@ -78,20 +79,22 @@ function replies(overrides: Record<string, Reply> = {}): Record<string, Reply> {
     },
     [`repos/${REPO}/rulesets/2?includes_parents=true`]: {
       body: {
+        bypass_actors: [],
         name: 'dev-staging-protection',
         target: 'branch',
         enforcement: 'active',
         conditions: { ref_name: { include: ['refs/heads/dev', 'refs/heads/staging'] } },
-        rules: [pr, checks(['branch-source'])],
+        rules: [pr, checks(['branch-source']), ...history],
       },
     },
     [`repos/${REPO}/rulesets/3?includes_parents=true`]: {
       body: {
+        bypass_actors: [],
         name: 'org-default-branch',
         target: 'branch',
         enforcement: 'active',
         conditions: { ref_name: { include: ['~DEFAULT_BRANCH'] } },
-        rules: [pr, checks(['branch-source'])],
+        rules: [pr, checks(['branch-source']), ...history],
       },
     },
     [`repos/${REPO}/actions/permissions/workflow`]: { body: { can_approve_pull_request_reviews: false } },

@@ -55,7 +55,17 @@ Code flows `dev` → `staging` → `main`, always by pull request:
 - **`main`** (the default branch) receives pull requests only from `staging`. A merge into `main` starts a release
   (see "Releasing").
 
-Promotion pull requests (`dev` → `staging`, `staging` → `main`) use merge commits.
+Pull requests into `dev` are rebase-merged, and there are no merge commits anywhere. A promotion
+(`dev` → `staging`, `staging` → `main`) is a fast-forward: once the pull request is approved and green, a maintainer
+who did not give the approval runs
+
+```sh
+node scripts/promote.mjs <pr-number>          # report only
+node scripts/promote.mjs <pr-number> --push   # fast-forward the base branch
+```
+
+GitHub then marks the pull request merged. **Do not use the merge button on a promotion:** "Rebase and merge"
+rewrites the commits, and the branches can no longer be fast-forwarded.
 
 ## Wiring up a new project
 
@@ -1002,13 +1012,14 @@ Operating notes:
 - **Do not create `vX.Y.Z` tags by hand.** A tag on another commit blocks that
   release with a refusal that names it, and deleting it needs an admin, because
   the tag ruleset blocks deletion.
-- **Keep skip markers out of pull requests into `main`.** `[skip ci]` and the
-  like in the title or body would stop the merge commit from starting Publish,
-  so the `branch-source` check fails such a pull request.
+- **Keep skip markers out of releases.** `[skip ci]` and the like in the head
+  commit message would stop the fast-forward from starting Publish, so
+  `promote.mjs` refuses it. The `branch-source` check also rejects them in the
+  title or body of a pull request into `main`.
 
 `node scripts/check-release-settings.mjs` reports, read-only, whether the
 repository settings this flow relies on are in place: the tag ruleset, the
-ruleset options on `dev`, `staging` and `main`, merge-commit-only promotions,
+ruleset options on `dev`, `staging` and `main`, rebase-only branches with linear history,
 required checks, `CODEOWNERS`, the `npm-publish` environment, and no npm
 credential outside it. It needs a token that can read the repository settings.
 

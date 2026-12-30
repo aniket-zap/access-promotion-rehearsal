@@ -94,8 +94,8 @@ function readJson(file) {
 if (args.includes('--publish')) {
   usage(
     '--publish was removed: this script no longer tags or publishes.\n' +
-      'Run "release.mjs prepare <bump>", then merge the release PR into dev, dev into staging, and staging\n' +
-      "into main. The merge into main starts Publish, which waits for the other maintainer's approval and\n" +
+      'Run "release.mjs prepare <bump>", then merge the release PR into dev and promote dev to staging and staging\n' +
+      "to main. The push to main starts Publish, which waits for the other maintainer's approval and\n" +
       'tags the release itself (see README.md, "Releasing").'
   );
 }
@@ -212,7 +212,7 @@ function prepare(bump) {
     `release: pushed ${branch} with package.json, package-lock.json and CHANGELOG.md at ${version}.\n` +
       `Open the pull request into dev:\n` +
       `  gh pr create --base dev --head ${branch} --title "release: v${version}"\n` +
-      'After it merges, open pull requests from dev into staging and from staging into main. The merge into\n' +
-      "main starts Publish; the other maintainer approves it, and the workflow tags the release. Don't tag by hand."
+      'After it merges, open pull requests from dev into staging and from staging into main, and promote each\n' +
+      "with scripts/promote.mjs. The push to main starts Publish; the other maintainer approves it, and the workflow tags the release. Don't tag by hand."
   );
 }

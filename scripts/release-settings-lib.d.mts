@@ -6,6 +6,7 @@ export type Read<T> = { ok: true; data: T } | { ok: false; status?: number; mess
 export interface Ruleset {
   name: string;
   target: 'branch' | 'tag' | 'push';
+  bypass_actors?: unknown[] | null;
   enforcement: 'active' | 'evaluate' | 'disabled';
   conditions?: { ref_name?: { include?: string[]; exclude?: string[] } };
   rules?: { type: string; parameters?: Record<string, unknown> }[];

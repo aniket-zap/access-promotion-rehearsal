@@ -221,8 +221,8 @@ describe('scripts/release.mjs prepare', () => {
   it('points --publish to the merge-into-main flow', () => {
     const r = run('--publish');
     expect(r.status).toBe(2);
-    expect(r.out).toContain('dev into staging, and staging');
-    expect(r.out).toContain('The merge into main starts Publish');
+    expect(r.out).toContain('promote dev to staging and staging');
+    expect(r.out).toContain('The push to main starts Publish');
     expect(r.out).not.toMatch(/tag the staging|on staging/);
   });
 });

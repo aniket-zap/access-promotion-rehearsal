@@ -1,0 +1,78 @@
+#!/usr/bin/env node
+/**
+ * Promotes an approved `dev` -> `staging` or `staging` -> `main` pull request
+ * by fast-forwarding the base branch, so no merge commit is made and no commit
+ * is rewritten. GitHub then marks the pull request merged.
+ *
+ * Usage:
+ *   node scripts/promote.mjs <pr-number> [--repo owner/name] [--push]
+ *
+ * Without --push it only reports. The push needs a maintainer who may bypass
+ * the pull request ruleset; it is never forced. A push to `main` starts
+ * Publish, which the other maintainer then approves.
+ *
+ * Exit codes: 0 ready or pushed, 1 refused or failed, 2 usage error.
+ */
+import { execFileSync } from 'node:child_process';
+
+import { promotionProblems } from './promote-lib.mjs';
+
+const MAINTAINERS = ['aniket-zap', 'sudhanshu-zap'];
+const USAGE = 'usage: promote.mjs <pr-number> [--repo owner/name] [--push]';
+
+const args = process.argv.slice(2);
+const push = args.includes('--push');
+const at = args.indexOf('--repo');
+const repo = at === -1 ? 'financebuddha/access' : args[at + 1];
+const rest = args.filter((a, i) => a !== '--push' && (at === -1 || (i !== at && i !== at + 1)));
+const number = Number(rest[0]);
+if (rest.length !== 1 || !Number.isInteger(number) || number < 1 || !repo?.includes('/')) {
+  console.error(USAGE);
+  process.exit(2);
+}
+
+const run = (command, argv) => execFileSync(command, argv, { encoding: 'utf8' });
+const json = (argv) => JSON.parse(run('gh', argv));
+
+const fields = 'state,isDraft,baseRefName,headRefName,headRefOid,isCrossRepository,reviews,statusCheckRollup';
+const pr = json(['pr', 'view', String(number), '--repo', repo, '--json', fields]);
+const [owner, name] = repo.split('/');
+const query = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
+  pullRequest(number:$number){reviewThreads(first:100){nodes{isResolved} pageInfo{hasNextPage}}}}}`;
+const threads = json([
+  'api',
+  'graphql',
+  '-f',
+  `query=${query}`,
+  '-f',
+  `owner=${owner}`,
+  '-f',
+  `name=${name}`,
+  '-F',
+  `number=${number}`,
+]).data.repository.pullRequest.reviewThreads;
+
+const problems = promotionProblems({
+  pr,
+  compare: json(['api', `repos/${repo}/compare/${pr.baseRefName}...${pr.headRefOid}`]),
+  // More than one page cannot be verified here, so it counts as unresolved.
+  unresolvedThreads:
+    threads.nodes.filter((t) => !t.isResolved).length + (threads.pageInfo.hasNextPage ? 1 : 0),
+  headMessage: json(['api', `repos/${repo}/commits/${pr.headRefOid}`]).commit.message,
+  actor: json(['api', 'user']).login,
+  maintainers: MAINTAINERS,
+});
+
+if (problems.length > 0) {
+  for (const p of problems) console.log(`promote: REFUSED ${p}`);
+  process.exit(1);
+}
+const target = `refs/heads/${pr.baseRefName}`;
+if (!push) {
+  console.log(`promote: ready. --push would fast-forward ${target} to ${pr.headRefOid}.`);
+  process.exit(0);
+}
+const url = `https://github.com/${repo}.git`;
+run('git', ['fetch', '--quiet', url, pr.headRefName]);
+run('git', ['push', url, `${pr.headRefOid}:${target}`]);
+console.log(`promote: ${target} is now ${pr.headRefOid}.`);

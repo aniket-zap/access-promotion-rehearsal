@@ -13,8 +13,8 @@ export const ENVIRONMENT = 'npm-publish';
 /** The only branch the release runs on (`dev` -> `staging` -> `main`). */
 export const RELEASE_BRANCH = 'main';
 const PROTECTED_BRANCHES = ['dev', 'staging', 'main'];
-/** Branches that receive promotion pull requests, which must be merge commits. */
-const PROMOTION_BRANCHES = ['staging', 'main'];
+/** Rules that keep history linear; nobody may bypass them. */
+const HISTORY_RULES = ['deletion', 'non_fast_forward', 'required_linear_history'];
 /** Status checks each promotion branch must require. */
 export const REQUIRED_CHECKS = {
   staging: ['branch-source'],
@@ -110,7 +110,7 @@ function checkBranchRulesets(read, repoRead) {
 }
 
 function checkMergeMethods(read, repoRead) {
-  const check = 'promotion pull requests into staging and main can only be merge commits';
+  const check = 'dev, staging and main are rebase-only, with linear history that nobody can bypass';
   if (!read.ok) return { check, ok: false, detail: unreadable('rulesets', read) };
   if (!repoRead.ok) return { check, ok: false, detail: unreadable('the repository', repoRead) };
   const repo = repoRead.data;
@@ -119,17 +119,25 @@ function checkMergeMethods(read, repoRead) {
     ...(repo.allow_squash_merge ? ['squash'] : []),
     ...(repo.allow_rebase_merge ? ['rebase'] : []),
   ];
-  const wrong = PROMOTION_BRANCHES.flatMap((branch) => {
+  const wrong = PROTECTED_BRANCHES.flatMap((branch) => {
+    const applying = covering(read.data, branch, repo.default_branch);
     // The methods a pull request can use: the repository's, narrowed by every ruleset that applies.
-    const allowed = rulesOf(covering(read.data, branch, repo.default_branch), 'pull_request')
+    const allowed = rulesOf(applying, 'pull_request')
       .map((r) => r.parameters?.allowed_merge_methods)
       .filter(Array.isArray)
       .reduce((acc, methods) => acc.filter((m) => methods.includes(m)), repoAllowed);
-    return sameSet(allowed, ['merge']) ? [] : [`${branch} allows [${allowed.join(', ')}]`];
+    const unbypassable = applying.filter((r) => r.bypass_actors?.length === 0).flatMap(ruleTypes);
+    const absent = HISTORY_RULES.filter((t) => !unbypassable.includes(t));
+    return [
+      ...(sameSet(allowed, ['rebase'])
+        ? []
+        : [`${branch} allows [${allowed.join(', ')}], expected [rebase]`]),
+      ...(absent.length === 0 ? [] : [`${branch} can lose ${absent.join(', ')}`]),
+    ];
   });
   return wrong.length === 0
-    ? { check, ok: true, detail: 'staging and main allow [merge]' }
-    : { check, ok: false, detail: `${wrong.join('; ')}, expected [merge]` };
+    ? { check, ok: true, detail: 'all three branches' }
+    : { check, ok: false, detail: wrong.join('; ') };
 }
 
 function checkRequiredChecks(read, repoRead) {
