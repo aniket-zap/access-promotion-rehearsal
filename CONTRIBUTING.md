@@ -80,3 +80,9 @@ it, then tags the release. Changes to `.github/`, `scripts/`, `package.json` and
 
 `examples/basic-app` is a separate package with its own `npm install` and
 tooling (not covered by the root lint/test commands) — see its own README.
+
+## Testing the branch rules
+
+After changing a ruleset on `main`, run `node scripts/test-promotion-rules.mjs` (repository admin). It copies the
+rules to a temporary branch, checks that force, delete and merge-commit pushes are refused and that only an
+organization admin can fast-forward, then cleans up. Run it as an organization admin to test the allowed push.
