@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 /**
- * Promotes an approved `dev` -> `staging` or `staging` -> `main` pull request
+ * Promotes an approved `dev` -> `main` pull request
  * by fast-forwarding the base branch, so no merge commit is made and no commit
  * is rewritten. GitHub then marks the pull request merged.
  *
  * Usage:
  *   node scripts/promote.mjs <pr-number> [--repo owner/name] [--push]
  *
- * Without --push it only reports. --push is for the Promote workflow, whose
- * GitHub App is the only identity the rulesets let through; it is never forced.
- * A push to `main` starts Publish, which the other maintainer then approves.
+ * Without --push it only reports. --push needs an organization admin, who may
+ * bypass the pull request ruleset on `main` (engineering-standards); it is never
+ * forced. A push to `main` starts Publish, which the other maintainer approves.
  *
  * Exit codes: 0 ready or pushed, 1 refused or failed, 2 usage error.
  */
@@ -38,9 +38,6 @@ const fields = 'state,isDraft,baseRefName,headRefName,headRefOid,isCrossReposito
 const [owner, name] = repo.split('/');
 const query = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
   pullRequest(number:$number){reviewThreads(first:100){nodes{isResolved} pageInfo{hasNextPage}}}}}`;
-// In the workflow the token is the App's, so the person is passed in.
-const actor = process.env.PROMOTION_ACTOR || json(['api', 'user']).login;
-
 /** Reads the pull request as it is now and stops unless every check passes. */
 function evaluate() {
   const pr = json(['pr', 'view', String(number), '--repo', repo, '--json', fields]);
@@ -64,7 +61,6 @@ function evaluate() {
     unresolvedThreads:
       threads.nodes.filter((t) => !t.isResolved).length + (threads.pageInfo.hasNextPage ? 1 : 0),
     headMessage: json(['api', `repos/${repo}/commits/${pr.headRefOid}`]).commit.message,
-    actor,
     lastPush: { after: last?.after, actor: last?.actor?.login },
     maintainers: MAINTAINERS,
   });

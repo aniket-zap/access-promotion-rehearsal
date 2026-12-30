@@ -23,10 +23,9 @@ Security issues are not reported through pull requests or public issues; see
 
 ## Branches
 
-Work on a branch cut from `dev` and open the pull request against `dev`. Code then flows `dev` → `staging` →
-`main` by pull request: `staging` accepts pull requests only from `dev`, and `main` only from `staging` (the
-`branch-source` check enforces this). Pull requests into `dev` are rebase-merged. Promotions are
-fast-forwards made by the Promote workflow (`scripts/promote.mjs`); there are no merge commits.
+Work on a branch cut from `dev` and open the pull request against `dev`. Code then flows `dev` → `main` by
+pull request: `main` accepts pull requests only from `dev` (the `branch-source` check enforces this). Pull requests into `dev` are rebase-merged. Promotions are
+fast-forwards pushed by an organization admin with `scripts/promote.mjs`; there are no merge commits.
 
 ## Workflow
 
@@ -71,7 +70,7 @@ is, install it from a clone as the README describes.
 See the "Releasing" section in `README.md`. In short: `npm run release:dry-run`
 is always safe to run, and `npm run release:prepare -- <bump>` opens a
 `release/vX.Y.Z` pull request into `dev`. Nothing publishes on a tag push or
-from a contributor's machine: a merge from `staging` into `main` starts the
+from a contributor's machine: a promotion of `dev` to `main` starts the
 **Publish** workflow, which publishes only after the other maintainer approves
 it, then tags the release. Changes to `.github/`, `scripts/`, `package.json` and
 `package-lock.json` need a review from the maintainers listed in

@@ -51,7 +51,7 @@ export const RELEASE_PATHS: readonly string[];
 export const ENVIRONMENT: string;
 export const RELEASE_BRANCH: string;
 /** Status checks each promotion branch must require. */
-export const REQUIRED_CHECKS: Readonly<Record<'staging' | 'main', readonly string[]>>;
+export const REQUIRED_CHECKS: Readonly<Record<'main', readonly string[]>>;
 
 /**
  * One result per release-path setting; never throws for a failed read.
@@ -60,5 +60,5 @@ export const REQUIRED_CHECKS: Readonly<Record<'staging' | 'main', readonly strin
  */
 export function evaluateSettings(
   snapshot: SettingsSnapshot,
-  options: { maintainers: readonly string[]; promotionAppId?: number | null }
+  options: { maintainers: readonly string[] }
 ): CheckResult[];

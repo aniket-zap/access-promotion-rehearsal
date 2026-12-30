@@ -8,7 +8,7 @@ function ready(): PromotionInput {
       state: 'OPEN',
       isDraft: false,
       baseRefName: 'main',
-      headRefName: 'staging',
+      headRefName: 'dev',
       headRefOid: 'abc',
       isCrossRepository: false,
       reviews: [{ author: { login: 'second' }, state: 'APPROVED', commit: { oid: 'abc' } }],
@@ -17,7 +17,6 @@ function ready(): PromotionInput {
     compare: { status: 'ahead', behind_by: 0 },
     unresolvedThreads: 0,
     headMessage: 'feat: something',
-    actor: 'first',
     lastPush: { after: 'abc', actor: 'first' },
     maintainers: ['first', 'second'],
   };
@@ -30,8 +29,8 @@ describe('promotionProblems', () => {
 
   it.each<[string, (i: PromotionInput) => void, RegExp]>([
     ['a draft', (i) => (i.pr.isDraft = true), /not open and ready/],
-    ['the wrong source', (i) => (i.pr.headRefName = 'dev'), /must come from staging/],
-    ['a fork', (i) => (i.pr.isCrossRepository = true), /must come from staging/],
+    ['the wrong source', (i) => (i.pr.headRefName = 'feat/x'), /must come from dev/],
+    ['a fork', (i) => (i.pr.isCrossRepository = true), /must come from dev/],
     ['dev as the target', (i) => (i.pr.baseRefName = 'dev'), /not a promotion target/],
     ['diverged branches', (i) => (i.compare = { status: 'diverged', behind_by: 1 }), /not a fast-forward/],
     [
@@ -41,8 +40,6 @@ describe('promotionProblems', () => {
     ],
     ['a head that moved', (i) => (i.lastPush.after = 'def'), /moved/],
     ['an approval by the last pusher', (i) => (i.lastPush.actor = 'second'), /no approval of/],
-    ['a runner who is not a maintainer', (i) => (i.actor = 'stranger'), /not a maintainer/],
-    ['only the runner approving', (i) => (i.actor = 'second'), /no approval of/],
     [
       'changes requested',
       (i) => i.pr.reviews.push({ author: { login: 'third' }, state: 'CHANGES_REQUESTED' }),

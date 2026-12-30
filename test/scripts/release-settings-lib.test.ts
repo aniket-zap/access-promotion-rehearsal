@@ -25,6 +25,7 @@ function pullRequest(allowed: string[]): Rule {
       require_last_push_approval: true,
       required_review_thread_resolution: true,
       require_code_owner_review: true,
+      dismiss_stale_reviews_on_push: true,
       allowed_merge_methods: allowed,
     },
   };
@@ -58,7 +59,7 @@ function snapshot(owners: string[] = MAINTAINERS): SettingsSnapshot {
           enforcement: 'active',
           bypass_actors: [],
           conditions: {
-            ref_name: { include: ['refs/heads/dev', 'refs/heads/staging', 'refs/heads/main'], exclude: [] },
+            ref_name: { include: ['refs/heads/dev', 'refs/heads/main'], exclude: [] },
           },
           rules: [{ type: 'deletion' }, { type: 'non_fast_forward' }, { type: 'required_linear_history' }],
         },
@@ -76,14 +77,6 @@ function snapshot(owners: string[] = MAINTAINERS): SettingsSnapshot {
           enforcement: 'active',
           conditions: { ref_name: { include: ['refs/heads/dev'], exclude: [] } },
           rules: [pullRequest(['rebase']), requiredChecks(CI_CHECKS)],
-        },
-        {
-          name: 'staging-protection',
-          bypass_actors: [],
-          target: 'branch',
-          enforcement: 'active',
-          conditions: { ref_name: { include: ['refs/heads/staging'], exclude: [] } },
-          rules: [pullRequest(['rebase']), requiredChecks([...CI_CHECKS, 'branch-source'])],
         },
         {
           name: 'default-protection',
@@ -180,11 +173,11 @@ describe('evaluateSettings', () => {
       /cannot approve pull requests — can_approve_pull_request_reviews is true/,
     ],
     [
-      'staging without last-push approval',
+      'main without last-push approval',
       (s) => {
-        prParams(s, 'staging-protection').require_last_push_approval = false;
+        prParams(s, 'default-protection').require_last_push_approval = false;
       },
-      /missing: staging \(require_last_push_approval\)$/,
+      /missing: main \(require_last_push_approval\)$/,
     ],
     [
       'main without code-owner review (resolved through ~DEFAULT_BRANCH)',
@@ -201,11 +194,11 @@ describe('evaluateSettings', () => {
       /main allows \[merge, rebase\], expected \[rebase\]/,
     ],
     [
-      'staging with no merge-method limit, inheriting the repository settings',
+      'main with no merge-method limit, inheriting the repository settings',
       (s) => {
-        delete prParams(s, 'staging-protection').allowed_merge_methods;
+        delete prParams(s, 'default-protection').allowed_merge_methods;
       },
-      /staging allows \[merge, squash, rebase\], expected \[rebase\]/,
+      /main allows \[merge, squash, rebase\], expected \[rebase\]/,
     ],
     [
       'linear history that someone can bypass',
@@ -215,12 +208,12 @@ describe('evaluateSettings', () => {
       /dev can lose deletion, non_fast_forward, required_linear_history/,
     ],
     [
-      'staging not requiring branch-source',
+      'main not requiring branch-source',
       (s) => {
-        const rules = ruleset(s, 'staging-protection').rules ?? [];
+        const rules = ruleset(s, 'default-protection').rules ?? [];
         rules[1] = requiredChecks(CI_CHECKS);
       },
-      /not required: staging \(branch-source\)$/,
+      /not required: main \(branch-source\)$/,
     ],
     [
       'main missing a CI check',
@@ -262,11 +255,11 @@ describe('evaluateSettings', () => {
       /deployment branches are not limited/,
     ],
     [
-      'environment still on staging',
+      'environment on dev',
       (s) => {
-        s.branchPolicies = { ok: true, data: { branch_policies: [{ name: 'staging', type: 'branch' }] } };
+        s.branchPolicies = { ok: true, data: { branch_policies: [{ name: 'dev', type: 'branch' }] } };
       },
-      /policies are \[branch:staging\], expected \[branch:main\]/,
+      /policies are \[branch:dev\], expected \[branch:main\]/,
     ],
     [
       'administrators allowed to bypass (GitHub default)',
@@ -303,29 +296,27 @@ describe('evaluateSettings', () => {
     expect(found[0]).toMatch(message);
   });
 
-  const adminBypass = [{ actor_type: 'RepositoryRole', actor_id: 5 }];
-  const appBypass = [{ actor_type: 'Integration', actor_id: 42 }];
+  const repoAdmins = [{ actor_type: 'RepositoryRole', actor_id: 5 }];
+  const orgAdmins = [{ actor_type: 'OrganizationAdmin', actor_id: 1 }];
 
-  it('rejects an admin bypass: the review, merge-method and CI rules no longer count', () => {
-    const found = failures(variant((s) => (ruleset(s, 'staging-protection').bypass_actors = adminBypass)));
+  it('rejects a repository admin bypass: the review, merge-method and CI rules no longer count', () => {
+    const found = failures(variant((s) => (ruleset(s, 'default-protection').bypass_actors = repoAdmins)));
     expect(found).toHaveLength(3);
-    expect(found.join('\n')).toContain('"staging-protection" can be bypassed by more than the promotion App');
+    expect(found.join('\n')).toContain(
+      '"default-protection" can be bypassed by more than organization admins'
+    );
   });
 
-  it('accepts a bypass by the configured promotion App on staging', () => {
-    const s = variant((v) => (ruleset(v, 'staging-protection').bypass_actors = appBypass));
-    const results = evaluateSettings(s, { maintainers: MAINTAINERS, promotionAppId: 42 });
-    expect(results.filter((r) => !r.ok)).toEqual([]);
+  it('accepts an organization admin bypass on main, for the release fast-forward', () => {
+    expect(failures(variant((s) => (ruleset(s, 'default-protection').bypass_actors = orgAdmins)))).toEqual(
+      []
+    );
   });
 
-  it.each<[string, string, number | null]>([
-    ['no App is configured', 'staging-protection', null],
-    ['it is another App', 'staging-protection', 7],
-    ['the ruleset covers dev', 'dev-protection', 42],
-  ])('rejects the App bypass when %s', (_name, target, promotionAppId) => {
-    const s = variant((v) => (ruleset(v, target).bypass_actors = appBypass));
-    const results = evaluateSettings(s, { maintainers: MAINTAINERS, promotionAppId });
-    expect(results.filter((r) => !r.ok)).not.toEqual([]);
+  it('rejects an organization admin bypass on dev', () => {
+    expect(failures(variant((s) => (ruleset(s, 'dev-protection').bypass_actors = orgAdmins)))).not.toEqual(
+      []
+    );
   });
 
   it('fails the four ruleset checks when rulesets cannot be read', () => {

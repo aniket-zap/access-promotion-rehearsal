@@ -37,6 +37,7 @@ function replies(overrides: Record<string, Reply> = {}): Record<string, Reply> {
       require_last_push_approval: true,
       required_review_thread_resolution: true,
       require_code_owner_review: true,
+      dismiss_stale_reviews_on_push: true,
       allowed_merge_methods: ['rebase'],
     },
   };
@@ -80,10 +81,10 @@ function replies(overrides: Record<string, Reply> = {}): Record<string, Reply> {
     [`repos/${REPO}/rulesets/2?includes_parents=true`]: {
       body: {
         bypass_actors: [],
-        name: 'dev-staging-protection',
+        name: 'dev-main-protection',
         target: 'branch',
         enforcement: 'active',
-        conditions: { ref_name: { include: ['refs/heads/dev', 'refs/heads/staging'] } },
+        conditions: { ref_name: { include: ['refs/heads/dev', 'refs/heads/main'] } },
         rules: [pr, checks(['branch-source']), ...history],
       },
     },

@@ -3,7 +3,7 @@ name: Publish
 # Publishes `@zap-in/access` to npm.
 #
 # Runs on every push to `main`, which receives pull requests only from
-# `staging` (dev -> staging -> main). It uses this commit's workflow file and
+# `dev` (fast-forwards, see scripts/promote.mjs). It uses this commit's workflow file and
 # code. A tag push starts nothing; nobody tags by hand.
 #
 # - verify: no publish credential. scripts/publish-checks.mjs decides from

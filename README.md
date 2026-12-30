@@ -47,26 +47,23 @@ as ESM and CommonJS with type declarations.
 
 ## Branches
 
-Code flows `dev` → `staging` → `main`, always by pull request:
+Code flows `dev` → `main`, always by pull request:
 
-- **`dev`** receives work. Clone this branch to build, test or contribute, and open pull requests against it.
-- **`staging`** receives pull requests only from `dev`. It is where changes are reviewed and approved before a
-  release; nothing is published from it.
-- **`main`** (the default branch) receives pull requests only from `staging`. A merge into `main` starts a release
-  (see "Releasing").
+- **`dev`** (the default branch) receives work. Cut feature branches from it and open pull requests against it.
+- **`main`** is what is released. It receives pull requests only from `dev`.
 
-Pull requests into `dev` are rebase-merged, and there are no merge commits anywhere. A promotion
-(`dev` → `staging`, `staging` → `main`) is a fast-forward: once the pull request is approved and green, a maintainer
-who did not give the approval starts the **Promote** workflow with its number. The workflow runs
-`scripts/promote.mjs`, which re-checks the approval, checks and ancestry and moves the branch with a GitHub App token;
-nobody can push to these branches by hand. To see what it would say without changing anything:
+Pull requests are merged with **rebase merge only**; there are no squash or merge commits. A release is a
+fast-forward of `main` to `dev`: once the `dev` → `main` pull request is approved and green, an organization admin runs
 
 ```sh
-node scripts/promote.mjs <pr-number>
+git checkout dev && git pull
+node scripts/promote.mjs <pr-number>          # report only
+node scripts/promote.mjs <pr-number> --push   # fast-forward main
 ```
 
-GitHub then marks the pull request merged. **Do not use the merge button on a promotion:** "Rebase and merge"
-rewrites the commits, and the branches can no longer be fast-forwarded.
+The script re-checks the approval, threads, checks and ancestry, and never forces. GitHub then marks the pull request
+merged. **Do not use the merge button on this pull request:** "Rebase and merge" rewrites the commits, and `main` can
+no longer be fast-forwarded. This follows `financebuddha/engineering-standards`.
 
 ## Wiring up a new project
 
@@ -965,7 +962,7 @@ in `vitest.config.ts`) instead of relative `../../` paths.
 
 ## Releasing
 
-A release starts when `staging` is merged into `main`, and is published only
+A release starts when `dev` is promoted to `main`, and is published only
 from `main`, after the other maintainer approves it. Nobody tags by hand, and a
 tag push publishes nothing. Only `@aniket-zap` and `@sudhanshu-zap` can approve a
 release; the one whose merge started it cannot.
@@ -981,12 +978,11 @@ npm run release:prepare -- minor   # patch | minor | major | X.Y.Z
    `CHANGELOG.md`. It creates `release/vX.Y.Z` from `origin/dev`, bumps
    `package.json` and `package-lock.json`, rolls the changelog, commits those
    three files with a sign-off, pushes only that branch, and prints the
-   `gh pr create --base dev` command. It never tags, pushes `dev`, `staging` or
-   `main`, or publishes.
-2. **Review.** Merge the release PR into `dev`, then a pull request from `dev`
-   into `staging`, where it is reviewed and approved.
-3. **Merge into `main`.** Merge a pull request from `staging` into `main`. The
-   push to `main` starts the **Publish** workflow
+   `gh pr create --base dev` command. It never tags, pushes `dev` or `main`, or
+   publishes.
+2. **Review.** Merge the release PR into `dev`, then open a pull request from `dev` into `main`, where the release is
+   reviewed and approved.
+3. **Promote.** An organization admin runs `scripts/promote.mjs <pr-number> --push`. The push to `main` starts the **Publish** workflow
    (`.github/workflows/publish.yml`), using `main`'s workflow and code.
 4. **Approve.** Publish's `verify` job checks whether `main` holds an
    unpublished version (`scripts/publish-checks.mjs`). If `package.json`'s
@@ -1020,7 +1016,7 @@ Operating notes:
 
 `node scripts/check-release-settings.mjs` reports, read-only, whether the
 repository settings this flow relies on are in place: the tag ruleset, the
-ruleset options on `dev`, `staging` and `main`, rebase-only branches with linear history,
+ruleset options on `dev` and `main`, rebase-only branches with linear history,
 required checks, `CODEOWNERS`, the `npm-publish` environment, and no npm
 credential outside it. It needs a token that can read the repository settings.
 

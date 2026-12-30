@@ -15,7 +15,6 @@ export interface PromotionInput {
   compare: { status: string; behind_by: number };
   unresolvedThreads: number;
   headMessage: string;
-  actor: string;
   lastPush: { after: string; actor: string };
   maintainers: string[];
 }
