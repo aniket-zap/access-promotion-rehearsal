@@ -319,7 +319,7 @@ describe('evaluateSettings', () => {
     const s = variant((v) => (ruleset(v, 'default-protection').bypass_actors = [{ actor_type, actor_id }]));
     const found = failingWith(s, 42);
     expect(found).toHaveLength(3);
-    expect(found.map((r) => r.detail).join()).toContain('can be bypassed by more than the promotion App');
+    expect(found.map((r) => r.detail).join()).toContain('more than the promotion App can bypass');
   });
 
   it('accepts a bypass by the configured promotion App on main', () => {
@@ -335,6 +335,49 @@ describe('evaluateSettings', () => {
     const s = variant((v) => (ruleset(v, target).bypass_actors = appBypass));
     expect(failingWith(s, promotionAppId)).not.toEqual([]);
   });
+
+  /** The organisation's default branch rule: it has wide exceptions and weaker options. */
+  function withOrgRule(defaultBranch: string, change?: (s: SettingsSnapshot) => void) {
+    return variant((s) => {
+      data(s.repository).default_branch = defaultBranch;
+      // The repository's own rules name their branch, as the live ones do.
+      ruleset(s, 'default-protection').conditions = { ref_name: { include: ['refs/heads/main'] } };
+      data(s.rulesets).push({
+        name: 'org-default-protection',
+        target: 'branch',
+        enforcement: 'active',
+        bypass_actors: [
+          { actor_type: 'OrganizationAdmin', actor_id: 1 },
+          { actor_type: 'RepositoryRole', actor_id: 5 },
+        ],
+        conditions: { ref_name: { include: ['~DEFAULT_BRANCH'] } },
+        rules: [{ type: 'deletion' }, { type: 'non_fast_forward' }, pullRequest(['merge', 'rebase'])],
+      });
+      change?.(s);
+    });
+  }
+
+  it.each(['main', 'dev'])(
+    'passes beside the organisation rule when the default branch is %s',
+    (defaultBranch) => {
+      expect(failures(withOrgRule(defaultBranch))).toEqual([]);
+    }
+  );
+
+  it.each(['main', 'dev'])(
+    'does not let the organisation rule stand in for a missing one (default %s)',
+    (defaultBranch) => {
+      const found = failures(
+        withOrgRule(defaultBranch, (s) => {
+          const name = defaultBranch === 'main' ? 'default-protection' : 'dev-protection';
+          const own = ruleset(s, name);
+          own.rules = (own.rules ?? []).filter((r) => r.type !== 'pull_request');
+        })
+      );
+      expect(found.join()).toContain(`missing: ${defaultBranch}`);
+      expect(found.join()).toContain(`"org-default-protection" on ${defaultBranch}`);
+    }
+  );
 
   it('fails when nothing stops the merge button on main', () => {
     const s = variant((v) => (ruleset(v, 'main-restrict-updates').enforcement = 'disabled'));
@@ -406,7 +449,7 @@ describe('scripts/check-release-settings.mjs --snapshot', () => {
     expect(r.status).toBe(1);
     expect(r.out).toMatch(/^PASS {2}tag ruleset/m);
     expect(r.out).toMatch(/^FAIL {2}CODEOWNERS assigns/m);
-    expect(r.out).toContain('6 passed, 4 failed');
+    expect(r.out).toContain('7 passed, 3 failed');
   });
 
   it('exits 2 when an option has no value', () => {

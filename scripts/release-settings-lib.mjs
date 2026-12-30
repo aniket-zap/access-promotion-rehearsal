@@ -56,7 +56,9 @@ function covering(rulesets, branch, defaultBranch) {
 /**
  * The rulesets whose rules really hold on `branch`: no bypass actor at all, or,
  * on the promotion branch, only the promotion App. An unreadable bypass list
- * does not count.
+ * does not count. GitHub enforces overlapping rulesets together, so a ruleset
+ * with a wider bypass (such as the organisation's default branch rule) is no
+ * problem in itself: it is just not relied on for anything.
  */
 function enforced(rulesets, branch, defaultBranch, promotionAppId) {
   const isPromotionApp = (a) =>
@@ -67,6 +69,19 @@ function enforced(rulesets, branch, defaultBranch, promotionAppId) {
   return covering(rulesets, branch, defaultBranch).filter(
     (r) => Array.isArray(r.bypass_actors) && r.bypass_actors.every(isPromotionApp)
   );
+}
+
+/** Names the rulesets left out of a failed check, so the cause can be seen. */
+function ignored(rulesets, branches, defaultBranch, appId) {
+  const names = branches.flatMap((branch) => {
+    const holding = enforced(rulesets, branch, defaultBranch, appId);
+    return covering(rulesets, branch, defaultBranch)
+      .filter((r) => r.bypass_actors?.length > 0 && !holding.includes(r))
+      .map((r) => `"${r.name}" on ${branch}`);
+  });
+  return names.length === 0
+    ? ''
+    : `; not counted, as more than the promotion App can bypass: ${names.join(', ')}`;
 }
 
 function rulesOf(rulesets, type) {
@@ -128,7 +143,11 @@ function checkBranchRulesets(read, repoRead, appId) {
   });
   return missing.length === 0
     ? { check, ok: true, detail: 'both branches' }
-    : { check, ok: false, detail: `missing: ${missing.join('; ')}` };
+    : {
+        check,
+        ok: false,
+        detail: `missing: ${missing.join('; ')}${ignored(read.data, PROTECTED_BRANCHES, defaultBranch, appId)}`,
+      };
 }
 
 function checkMergeMethods(read, repoRead, appId) {
@@ -143,26 +162,28 @@ function checkMergeMethods(read, repoRead, appId) {
   ];
   const wrong = PROTECTED_BRANCHES.flatMap((branch) => {
     const applying = covering(read.data, branch, repo.default_branch);
-    // The methods a pull request can use: the repository's, narrowed by every ruleset that applies.
-    const allowed = rulesOf(applying, 'pull_request')
+    const holding = enforced(read.data, branch, repo.default_branch, appId);
+    // The methods a pull request can use: the repository's, narrowed by every ruleset that holds.
+    const allowed = rulesOf(holding, 'pull_request')
       .map((r) => r.parameters?.allowed_merge_methods)
       .filter(Array.isArray)
       .reduce((acc, methods) => acc.filter((m) => methods.includes(m)), repoAllowed);
     const unbypassable = applying.filter((r) => r.bypass_actors?.length === 0).flatMap(ruleTypes);
-    const holding = enforced(read.data, branch, repo.default_branch, appId);
-    const broad = applying.filter((r) => r.bypass_actors?.length > 0 && !holding.includes(r));
     const absent = HISTORY_RULES.filter((t) => !unbypassable.includes(t));
     return [
       ...(sameSet(allowed, ['rebase'])
         ? []
         : [`${branch} allows [${allowed.join(', ')}], expected [rebase]`]),
       ...(absent.length === 0 ? [] : [`${branch} can lose ${absent.join(', ')}`]),
-      ...broad.map((r) => `${branch}: "${r.name}" can be bypassed by more than the promotion App`),
     ];
   });
   return wrong.length === 0
     ? { check, ok: true, detail: 'both branches' }
-    : { check, ok: false, detail: wrong.join('; ') };
+    : {
+        check,
+        ok: false,
+        detail: `${wrong.join('; ')}${ignored(read.data, PROTECTED_BRANCHES, repo.default_branch, appId)}`,
+      };
 }
 
 function checkRequiredChecks(read, repoRead, appId) {
@@ -181,7 +202,11 @@ function checkRequiredChecks(read, repoRead, appId) {
   });
   return missing.length === 0
     ? { check, ok: true, detail: 'all required' }
-    : { check, ok: false, detail: `not required: ${missing.join('; ')}` };
+    : {
+        check,
+        ok: false,
+        detail: `not required: ${missing.join('; ')}${ignored(read.data, Object.keys(REQUIRED_CHECKS), repoRead.data.default_branch, appId)}`,
+      };
 }
 
 /** True when a CODEOWNERS pattern covers the given release path. */
