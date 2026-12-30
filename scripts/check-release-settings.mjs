@@ -19,7 +19,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 
-import { ENVIRONMENT, evaluateSettings } from './release-settings-lib.mjs';
+import { ENVIRONMENT, evaluateSettings, PROMOTION_ENVIRONMENT } from './release-settings-lib.mjs';
 
 /** GitHub logins that own the release path (maintainer decision, 9 Dec 2026). */
 const MAINTAINERS = ['aniket-zap', 'sudhanshu-zap'];
@@ -76,6 +76,10 @@ function readSnapshot(repo, ref) {
     ? { ok: true, data: Buffer.from(file.data.content ?? '', 'base64').toString('utf8') }
     : file;
   const secrets = apiList(`repos/${repo}/actions/secrets?per_page=100`, (page) => page.secrets ?? []);
+  const orgSecrets = apiList(
+    `repos/${repo}/actions/organization-secrets?per_page=100`,
+    (page) => page.secrets ?? []
+  );
   return {
     repository: api(`repos/${repo}`),
     rulesets,
@@ -84,6 +88,8 @@ function readSnapshot(repo, ref) {
     environment: api(`repos/${repo}/environments/${ENVIRONMENT}`),
     branchPolicies: api(`repos/${repo}/environments/${ENVIRONMENT}/deployment-branch-policies`),
     secrets: secrets.ok ? { ok: true, data: { secrets: secrets.data } } : secrets,
+    organizationSecrets: orgSecrets.ok ? { ok: true, data: { secrets: orgSecrets.data } } : orgSecrets,
+    promotionPolicies: api(`repos/${repo}/environments/${PROMOTION_ENVIRONMENT}/deployment-branch-policies`),
   };
 }
 

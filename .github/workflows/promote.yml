@@ -3,10 +3,14 @@ name: Promote
 # Fast-forwards `main` to an approved `dev` pull request head (scripts/promote.mjs).
 # The GitHub App used here is the only bypass actor on main's pull request
 # ruleset; nobody can push to main by hand. The App's key lives in the
-# `promotion` environment, which allows only dev and main. A push made with the
+# `promotion` environment, which allows only main, so only the
+# reviewed code on main can hold it: run this workflow from main. A push made with the
 # App token starts the push workflows (a GITHUB_TOKEN push would not, so Publish
 # would never run). With `probe`, it instead tries the App's pushes on the
 # temporary branch that scripts/test-promotion-rules.mjs sets up.
+
+# publish.yml finds the promoter by this title; keep the two in step.
+run-name: ${{ inputs.probe && format('Promote probe {0}', inputs.probe_id) || format('Promote PR {0}', inputs.pr) }}
 
 on:
   workflow_dispatch:
@@ -20,6 +24,10 @@ on:
         required: false
         type: boolean
         default: false
+      probe_id:
+        description: Set by scripts/test-promotion-rules.mjs to find its own run
+        required: false
+        type: string
 
 permissions: {}
 

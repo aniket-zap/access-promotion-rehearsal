@@ -16,6 +16,8 @@ const SCRIPT = path.join(here, '..', '..', 'scripts', 'check-release-settings.mj
 const MAINTAINERS = ['octo-maintainer', 'second-maintainer'];
 const CI_CHECKS = ['test', 'denylist', 'install-smoke', 'example-smoke'];
 
+const APP_ID = 42;
+
 type Rule = NonNullable<Ruleset['rules']>[number];
 
 function pullRequest(allowed: string[]): Rule {
@@ -79,6 +81,14 @@ function snapshot(owners: string[] = MAINTAINERS): SettingsSnapshot {
           rules: [pullRequest(['rebase']), requiredChecks(CI_CHECKS)],
         },
         {
+          name: 'main-restrict-updates',
+          bypass_actors: [{ actor_type: 'Integration', actor_id: APP_ID }],
+          target: 'branch',
+          enforcement: 'active',
+          conditions: { ref_name: { include: ['refs/heads/main'], exclude: [] } },
+          rules: [{ type: 'update' }],
+        },
+        {
           name: 'default-protection',
           bypass_actors: [],
           target: 'branch',
@@ -109,11 +119,13 @@ function snapshot(owners: string[] = MAINTAINERS): SettingsSnapshot {
     },
     branchPolicies: { ok: true, data: { branch_policies: [{ name: 'main', type: 'branch' }] } },
     secrets: { ok: true, data: { secrets: [{ name: 'ZG_DENYLIST' }] } },
+    organizationSecrets: { ok: true, data: { secrets: [] } },
+    promotionPolicies: { ok: true, data: { branch_policies: [{ name: 'main', type: 'branch' }] } },
   };
 }
 
 function failures(s: SettingsSnapshot): string[] {
-  return evaluateSettings(s, { maintainers: MAINTAINERS })
+  return evaluateSettings(s, { maintainers: MAINTAINERS, promotionAppId: APP_ID })
     .filter((r) => !r.ok)
     .map((r) => `${r.check} — ${r.detail}`);
 }
@@ -145,8 +157,8 @@ function prParams(s: SettingsSnapshot, name: string): Record<string, unknown> {
 
 describe('evaluateSettings', () => {
   it('passes every check on the designed settings', () => {
-    const results = evaluateSettings(snapshot(), { maintainers: MAINTAINERS });
-    expect(results).toHaveLength(8);
+    const results = evaluateSettings(snapshot(), { maintainers: MAINTAINERS, promotionAppId: APP_ID });
+    expect(results).toHaveLength(10);
     expect(results.filter((r) => !r.ok)).toEqual([]);
   });
 
@@ -324,23 +336,48 @@ describe('evaluateSettings', () => {
     expect(failingWith(s, promotionAppId)).not.toEqual([]);
   });
 
-  it('fails the four ruleset checks when rulesets cannot be read', () => {
+  it('fails when nothing stops the merge button on main', () => {
+    const s = variant((v) => (ruleset(v, 'main-restrict-updates').enforcement = 'disabled'));
+    expect(failures(s).join()).toContain('no restrict-updates rule');
+  });
+
+  it.each<[string, (s: SettingsSnapshot) => void, string]>([
+    [
+      'the promotion environment allows dev',
+      (s) => data(s.promotionPolicies).branch_policies?.push({ name: 'dev', type: 'branch' }),
+      'expected [branch:main]',
+    ],
+    [
+      'the key is a repository secret',
+      (s) => data(s.secrets).secrets?.push({ name: 'PROMOTION_APP_PRIVATE_KEY' }),
+      'also a secret of the repository',
+    ],
+    [
+      'the key is an organization secret',
+      (s) => data(s.organizationSecrets).secrets?.push({ name: 'PROMOTION_APP_PRIVATE_KEY' }),
+      'also a secret of the organization',
+    ],
+  ])('fails when %s', (_name, change, message) => {
+    expect(failures(variant(change)).join()).toContain(message);
+  });
+
+  it('fails the five ruleset checks when rulesets cannot be read', () => {
     const found = failures(
       variant((s) => {
         s.rulesets = { ok: false, status: 403, message: 'Must have admin rights' };
       })
     );
-    expect(found).toHaveLength(4);
+    expect(found).toHaveLength(5);
     for (const f of found) expect(f).toContain('could not read rulesets (403');
   });
 
-  it('fails the three branch-ruleset checks when the repository cannot be read', () => {
+  it('fails the four branch-ruleset checks when the repository cannot be read', () => {
     const found = failures(
       variant((s) => {
         s.repository = { ok: false, status: 404, message: 'Not Found' };
       })
     );
-    expect(found).toHaveLength(3);
+    expect(found).toHaveLength(4);
     for (const f of found) expect(f).toContain('could not read the repository (404');
   });
 
@@ -369,7 +406,7 @@ describe('scripts/check-release-settings.mjs --snapshot', () => {
     expect(r.status).toBe(1);
     expect(r.out).toMatch(/^PASS {2}tag ruleset/m);
     expect(r.out).toMatch(/^FAIL {2}CODEOWNERS assigns/m);
-    expect(r.out).toContain('6 passed, 2 failed');
+    expect(r.out).toContain('6 passed, 4 failed');
   });
 
   it('exits 2 when an option has no value', () => {

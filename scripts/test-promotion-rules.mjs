@@ -8,7 +8,8 @@
  * `test/promotion-rules`, tries four pushes as you (all must be refused), then
  * removes the rulesets and the branch. With `--app-id`, the copy also lets that
  * GitHub App bypass, and the Promote workflow is started to try the same pushes
- * as the App (only the fast-forward must succeed). `main` is never pushed to.
+ * as the App: from `main` only the fast-forward must succeed, and from `dev` the
+ * run must be refused the `promotion` environment. `main` is never pushed to.
  * Needs `gh` with repository admin. Organization rulesets cover only the default
  * branch and are not part of this test.
  *
@@ -24,6 +25,10 @@ const repo = repoAt === -1 ? 'financebuddha/access' : args[repoAt + 1];
 const probeOnly = args.includes('--probe');
 const appAt = args.indexOf('--app-id');
 const appId = appAt === -1 ? null : Number(args[appAt + 1]);
+if (appAt !== -1 && !(Number.isInteger(appId) && appId > 0)) {
+  console.error('test-promotion-rules: --app-id needs the numeric ID of the GitHub App');
+  process.exit(2);
+}
 const BRANCH = 'test/promotion-rules';
 const REF = `refs/heads/${BRANCH}`;
 const COPIED = ['main-protection', 'linear-history'];
@@ -73,38 +78,61 @@ function probe(base, fastForward) {
   }
 }
 
-/** Starts the Promote workflow in probe mode and waits for its result. */
-function probeAsApp() {
-  const newest = () =>
-    JSON.parse(
-      run('gh', [
-        'run',
-        'list',
-        '--repo',
-        repo,
-        '--workflow',
-        'promote.yml',
-        '--limit',
-        '1',
-        '--json',
-        'databaseId',
-      ])
-    )[0]?.databaseId;
-  const before = newest();
-  run('gh', ['workflow', 'run', 'promote.yml', '--repo', repo, '--ref', 'dev', '-f', 'probe=true']);
-  let id = before;
-  for (let i = 0; i < 30 && id === before; i++) {
+/** Starts the Promote workflow in probe mode from `ref` and returns its finished run. */
+function dispatch(ref) {
+  const probeId = `${ref}-${Date.now()}`;
+  run('gh', [
+    'workflow',
+    'run',
+    'promote.yml',
+    '--repo',
+    repo,
+    '--ref',
+    ref,
+    '-f',
+    'probe=true',
+    '-f',
+    `probe_id=${probeId}`,
+  ]);
+  let id;
+  for (let i = 0; i < 30 && !id; i++) {
     run('sleep', ['5']);
-    id = newest();
+    const runs = run('gh', [
+      'run',
+      'list',
+      '--repo',
+      repo,
+      '--workflow',
+      'promote.yml',
+      '--json',
+      'databaseId,displayTitle',
+    ]);
+    id = JSON.parse(runs).find((r) => r.displayTitle === `Promote probe ${probeId}`)?.databaseId;
   }
-  if (id === before) throw new Error('the Promote workflow did not start');
+  if (!id) throw new Error(`the Promote workflow did not start from ${ref}`);
   try {
-    run('gh', ['run', 'watch', String(id), '--repo', repo, '--exit-status']);
-    console.log(`PASS  the App's pushes (workflow run ${id})`);
+    run('gh', ['run', 'watch', String(id), '--repo', repo]);
   } catch {
-    failed++;
-    console.log(`FAIL  the App's pushes (see workflow run ${id})`);
+    // The conclusion is read below.
   }
+  return {
+    id,
+    ...JSON.parse(run('gh', ['run', 'view', String(id), '--repo', repo, '--json', 'conclusion,jobs'])),
+  };
+}
+
+function report(name, ok, id) {
+  if (!ok) failed++;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} (workflow run ${id})`);
+}
+
+function probeAsApp() {
+  const trusted = dispatch('main');
+  report("the App's pushes, run from main", trusted.conclusion === 'success', trusted.id);
+  // Refused by the environment means no step ran, so no token was made.
+  const untrusted = dispatch('dev');
+  const ran = untrusted.jobs.some((j) => (j.steps ?? []).length > 0);
+  report('a run from dev gets no App key', untrusted.conclusion === 'failure' && !ran, untrusted.id);
 }
 
 try {
@@ -138,7 +166,11 @@ try {
         target: source.target,
         enforcement: 'active',
         conditions: { ref_name: { include: [REF], exclude: [] } },
-        rules: source.rules,
+        // The restrict-updates rule goes onto main with the App, so test it with the App.
+        rules:
+          appId && source.name === 'main-protection' && !source.rules.some((r) => r.type === 'update')
+            ? [...source.rules, { type: 'update' }]
+            : source.rules,
         bypass_actors: bypass,
       });
       created.push(made.id);

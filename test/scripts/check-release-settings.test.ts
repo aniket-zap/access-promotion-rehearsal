@@ -65,9 +65,25 @@ function replies(overrides: Record<string, Reply> = {}): Record<string, Reply> {
         allow_rebase_merge: true,
       },
     },
-    // Three rulesets over two pages; id 3 is an organisation ruleset on the default branch.
+    // Four rulesets over two pages; id 3 is an organisation ruleset on the default branch.
     [`repos/${REPO}/rulesets?includes_parents=true&per_page=100`]: {
-      pages: [[{ id: 1 }], [{ id: 2 }, { id: 3 }]],
+      pages: [[{ id: 1 }], [{ id: 2 }, { id: 3 }, { id: 4 }]],
+    },
+    [`repos/${REPO}/rulesets/4?includes_parents=true`]: {
+      body: {
+        bypass_actors: [{ actor_type: 'Integration', actor_id: 42 }],
+        name: 'main-restrict-updates',
+        target: 'branch',
+        enforcement: 'active',
+        conditions: { ref_name: { include: ['refs/heads/main'] } },
+        rules: [{ type: 'update' }],
+      },
+    },
+    [`repos/${REPO}/actions/organization-secrets?per_page=100`]: {
+      pages: [{ total_count: 0, secrets: [] }],
+    },
+    [`repos/${REPO}/environments/promotion/deployment-branch-policies`]: {
+      body: { branch_policies: [{ name: 'main', type: 'branch' }] },
     },
     [`repos/${REPO}/rulesets/1?includes_parents=true`]: {
       body: {
@@ -170,14 +186,15 @@ describe('scripts/check-release-settings.mjs against a fake gh', () => {
   });
 
   it('passes every check, reading every page and parent rulesets, and names what it read', () => {
-    const r = run(replies(), '--repo', REPO);
+    const r = run(replies(), '--repo', REPO, '--promotion-app-id', '42');
     expect(r.out).toContain(`reading ${REPO}, CODEOWNERS from dev, as gh user octo-maintainer`);
-    expect(r.out).toContain('8 passed, 0 failed');
+    expect(r.out).toContain('10 passed, 0 failed');
     expect(r.status).toBe(0);
     const paginated = calls().filter((c) => c.includes('--paginate'));
     expect(paginated.map((c) => c.at(-1))).toEqual([
       `repos/${REPO}/rulesets?includes_parents=true&per_page=100`,
       `repos/${REPO}/actions/secrets?per_page=100`,
+      `repos/${REPO}/actions/organization-secrets?per_page=100`,
     ]);
     for (const c of paginated) expect(c).toContain('--slurp');
   });
@@ -193,13 +210,15 @@ describe('scripts/check-release-settings.mjs against a fake gh', () => {
         },
       }),
       '--repo',
-      REPO
+      REPO,
+      '--promotion-app-id',
+      '42'
     );
     expect(r.status).toBe(1);
     expect(r.out).toMatch(
       /^FAIL {2}no repository secret holds an npm credential — repository secrets NPM_TOKEN/m
     );
-    expect(r.out).toContain('7 passed, 1 failed');
+    expect(r.out).toContain('9 passed, 1 failed');
   });
 
   it('says when the repository is the default', () => {

@@ -55,7 +55,7 @@ Code flows `dev` → `main`, always by pull request:
 
 Pull requests are merged with **rebase merge only**; there are no squash or merge commits. A release is a
 fast-forward of `main` to `dev`: once the `dev` → `main` pull request is approved and green, a maintainer starts the
-**Promote** workflow with its number. It runs `scripts/promote.mjs`, which re-checks the approval of the exact head,
+**Promote** workflow from `main` with its number. It runs `scripts/promote.mjs`, which re-checks the approval of the exact head,
 threads, required checks and ancestry, and moves `main` with a GitHub App token. That App is the only actor allowed
 past the pull request rules; nobody can push to `main` by hand. To see what it would say without changing anything:
 
@@ -1019,7 +1019,9 @@ Operating notes:
 repository settings this flow relies on are in place: the tag ruleset, the
 ruleset options on `dev` and `main`, rebase-only branches with linear history,
 required checks, `CODEOWNERS`, the `npm-publish` environment, and no npm
-credential outside it. It needs a token that can read the repository settings.
+credential outside it, a restrict-updates rule on `main` and the App's key only in the `promotion` environment.
+Pass `--promotion-app-id <id>` with the ID of the promotion App; without it, its bypass counts as a violation. It
+needs a token that can read the repository settings.
 
 ## Contributing and security
 

@@ -10,6 +10,9 @@
 
 export const RELEASE_PATHS = ['/.github/', '/scripts/', '/package.json', '/package-lock.json'];
 export const ENVIRONMENT = 'npm-publish';
+/** Holds the promotion App's key. */
+export const PROMOTION_ENVIRONMENT = 'promotion';
+export const PROMOTION_KEY = 'PROMOTION_APP_PRIVATE_KEY';
 /** The only branch the release runs on (`dev` -> `main`). */
 export const RELEASE_BRANCH = 'main';
 const PROTECTED_BRANCHES = ['dev', 'main'];
@@ -264,10 +267,46 @@ function checkSecrets(read) {
       };
 }
 
+function checkUpdateRestriction(read, repoRead, appId) {
+  const check = `only the promotion App can update ${RELEASE_BRANCH}`;
+  if (!read.ok) return { check, ok: false, detail: unreadable('rulesets', read) };
+  if (!repoRead.ok) return { check, ok: false, detail: unreadable('the repository', repoRead) };
+  // Without this rule the merge button can rewrite a promotion onto main.
+  const restricted = enforced(read.data, RELEASE_BRANCH, repoRead.data.default_branch, appId).some(
+    (r) => r.bypass_actors.length > 0 && (r.rules ?? []).some((rule) => rule.type === 'update')
+  );
+  return restricted
+    ? { check, ok: true, detail: 'restrict-updates rule' }
+    : { check, ok: false, detail: 'no restrict-updates rule that only the promotion App bypasses' };
+}
+
+function checkPromotionKey(policiesRead, secretsRead, orgSecretsRead) {
+  const check = `the promotion key is only in the ${PROMOTION_ENVIRONMENT} environment, which allows only ${RELEASE_BRANCH}`;
+  const problems = [];
+  if (!policiesRead.ok) problems.push(unreadable(`${PROMOTION_ENVIRONMENT} branch policies`, policiesRead));
+  else {
+    const names = (policiesRead.data.branch_policies ?? []).map((p) => `${p.type ?? 'branch'}:${p.name}`);
+    if (!sameSet(names, [`branch:${RELEASE_BRANCH}`]))
+      problems.push(`deployment policies are [${names.join(', ')}], expected [branch:${RELEASE_BRANCH}]`);
+  }
+  for (const [where, read] of [
+    ['repository', secretsRead],
+    ['organization', orgSecretsRead],
+  ]) {
+    if (!read.ok) problems.push(unreadable(`${where} secret names`, read));
+    else if ((read.data.secrets ?? []).some((s) => s.name === PROMOTION_KEY))
+      problems.push(`${PROMOTION_KEY} is also a secret of the ${where}`);
+  }
+  return problems.length === 0
+    ? { check, ok: true, detail: 'as designed' }
+    : { check, ok: false, detail: problems.join('; ') };
+}
+
 /**
  * One result per release-path setting.
  *
- * @param snapshot `{ repository, rulesets, workflowPermissions, codeowners, environment, branchPolicies, secrets }`
+ * @param snapshot `{ repository, rulesets, workflowPermissions, codeowners, environment, branchPolicies, secrets, organizationSecrets,
+ *   promotionPolicies }`
  * @param options `{ maintainers: string[], promotionAppId?: number | null }` GitHub logins that own the release
  *   path, and the ID of the only App allowed to bypass the promotion branch's rules
  */
@@ -282,5 +321,7 @@ export function evaluateSettings(snapshot, options) {
     checkCodeowners(snapshot.codeowners, maintainers),
     checkEnvironment(snapshot.environment, snapshot.branchPolicies, maintainers),
     checkSecrets(snapshot.secrets),
+    checkUpdateRestriction(snapshot.rulesets, snapshot.repository, promotionAppId),
+    checkPromotionKey(snapshot.promotionPolicies, snapshot.secrets, snapshot.organizationSecrets),
   ];
 }

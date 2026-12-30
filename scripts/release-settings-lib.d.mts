@@ -39,6 +39,9 @@ export interface SettingsSnapshot {
   environment: Read<Environment>;
   branchPolicies: Read<{ branch_policies?: { name: string; type?: string }[] }>;
   secrets: Read<{ secrets?: { name: string }[] }>;
+  organizationSecrets: Read<{ secrets?: { name: string }[] }>;
+  /** Deployment branch policies of the `promotion` environment. */
+  promotionPolicies: Read<{ branch_policies?: { name: string; type?: string }[] }>;
 }
 
 export interface CheckResult {
@@ -50,6 +53,8 @@ export interface CheckResult {
 export const RELEASE_PATHS: readonly string[];
 export const ENVIRONMENT: string;
 export const RELEASE_BRANCH: string;
+export const PROMOTION_ENVIRONMENT: string;
+export const PROMOTION_KEY: string;
 /** Status checks each promotion branch must require. */
 export const REQUIRED_CHECKS: Readonly<Record<'main', readonly string[]>>;
 
