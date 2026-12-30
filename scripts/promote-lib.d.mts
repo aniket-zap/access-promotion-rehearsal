@@ -16,6 +16,7 @@ export interface PromotionInput {
   unresolvedThreads: number;
   headMessage: string;
   actor: string;
+  lastPush: { after: string; actor: string };
   maintainers: string[];
 }
 

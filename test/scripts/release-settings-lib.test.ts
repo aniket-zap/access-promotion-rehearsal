@@ -71,6 +71,7 @@ function snapshot(owners: string[] = MAINTAINERS): SettingsSnapshot {
         },
         {
           name: 'dev-protection',
+          bypass_actors: [],
           target: 'branch',
           enforcement: 'active',
           conditions: { ref_name: { include: ['refs/heads/dev'], exclude: [] } },
@@ -78,6 +79,7 @@ function snapshot(owners: string[] = MAINTAINERS): SettingsSnapshot {
         },
         {
           name: 'staging-protection',
+          bypass_actors: [],
           target: 'branch',
           enforcement: 'active',
           conditions: { ref_name: { include: ['refs/heads/staging'], exclude: [] } },
@@ -85,6 +87,7 @@ function snapshot(owners: string[] = MAINTAINERS): SettingsSnapshot {
         },
         {
           name: 'default-protection',
+          bypass_actors: [],
           target: 'branch',
           enforcement: 'active',
           conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } },
@@ -298,6 +301,31 @@ describe('evaluateSettings', () => {
     const found = failures(variant(change));
     expect(found).toHaveLength(1);
     expect(found[0]).toMatch(message);
+  });
+
+  const adminBypass = [{ actor_type: 'RepositoryRole', actor_id: 5 }];
+  const appBypass = [{ actor_type: 'Integration', actor_id: 42 }];
+
+  it('rejects an admin bypass: the review, merge-method and CI rules no longer count', () => {
+    const found = failures(variant((s) => (ruleset(s, 'staging-protection').bypass_actors = adminBypass)));
+    expect(found).toHaveLength(3);
+    expect(found.join('\n')).toContain('"staging-protection" can be bypassed by more than the promotion App');
+  });
+
+  it('accepts a bypass by the configured promotion App on staging', () => {
+    const s = variant((v) => (ruleset(v, 'staging-protection').bypass_actors = appBypass));
+    const results = evaluateSettings(s, { maintainers: MAINTAINERS, promotionAppId: 42 });
+    expect(results.filter((r) => !r.ok)).toEqual([]);
+  });
+
+  it.each<[string, string, number | null]>([
+    ['no App is configured', 'staging-protection', null],
+    ['it is another App', 'staging-protection', 7],
+    ['the ruleset covers dev', 'dev-protection', 42],
+  ])('rejects the App bypass when %s', (_name, target, promotionAppId) => {
+    const s = variant((v) => (ruleset(v, target).bypass_actors = appBypass));
+    const results = evaluateSettings(s, { maintainers: MAINTAINERS, promotionAppId });
+    expect(results.filter((r) => !r.ok)).not.toEqual([]);
   });
 
   it('fails the four ruleset checks when rulesets cannot be read', () => {

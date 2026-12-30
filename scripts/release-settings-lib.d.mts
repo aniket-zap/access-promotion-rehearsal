@@ -6,7 +6,7 @@ export type Read<T> = { ok: true; data: T } | { ok: false; status?: number; mess
 export interface Ruleset {
   name: string;
   target: 'branch' | 'tag' | 'push';
-  bypass_actors?: unknown[] | null;
+  bypass_actors?: { actor_type: string; actor_id?: number }[] | null;
   enforcement: 'active' | 'evaluate' | 'disabled';
   conditions?: { ref_name?: { include?: string[]; exclude?: string[] } };
   rules?: { type: string; parameters?: Record<string, unknown> }[];
@@ -60,5 +60,5 @@ export const REQUIRED_CHECKS: Readonly<Record<'staging' | 'main', readonly strin
  */
 export function evaluateSettings(
   snapshot: SettingsSnapshot,
-  options: { maintainers: readonly string[] }
+  options: { maintainers: readonly string[]; promotionAppId?: number | null }
 ): CheckResult[];

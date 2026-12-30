@@ -18,6 +18,7 @@ function ready(): PromotionInput {
     unresolvedThreads: 0,
     headMessage: 'feat: something',
     actor: 'first',
+    lastPush: { after: 'abc', actor: 'first' },
     maintainers: ['first', 'second'],
   };
 }
@@ -33,8 +34,15 @@ describe('promotionProblems', () => {
     ['a fork', (i) => (i.pr.isCrossRepository = true), /must come from staging/],
     ['dev as the target', (i) => (i.pr.baseRefName = 'dev'), /not a promotion target/],
     ['diverged branches', (i) => (i.compare = { status: 'diverged', behind_by: 1 }), /not a fast-forward/],
-    ['an approval of an older commit', (i) => (i.pr.headRefOid = 'def'), /no approval of the current head/],
-    ['only the runner approving', (i) => (i.actor = 'second'), /no approval of the current head/],
+    [
+      'an approval of an older commit',
+      (i) => (i.pr.reviews = i.pr.reviews.map((r) => ({ ...r, commit: { oid: 'old' } }))),
+      /no approval of/,
+    ],
+    ['a head that moved', (i) => (i.lastPush.after = 'def'), /moved/],
+    ['an approval by the last pusher', (i) => (i.lastPush.actor = 'second'), /no approval of/],
+    ['a runner who is not a maintainer', (i) => (i.actor = 'stranger'), /not a maintainer/],
+    ['only the runner approving', (i) => (i.actor = 'second'), /no approval of/],
     [
       'changes requested',
       (i) => i.pr.reviews.push({ author: { login: 'third' }, state: 'CHANGES_REQUESTED' }),

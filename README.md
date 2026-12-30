@@ -57,11 +57,12 @@ Code flows `dev` → `staging` → `main`, always by pull request:
 
 Pull requests into `dev` are rebase-merged, and there are no merge commits anywhere. A promotion
 (`dev` → `staging`, `staging` → `main`) is a fast-forward: once the pull request is approved and green, a maintainer
-who did not give the approval runs
+who did not give the approval starts the **Promote** workflow with its number. The workflow runs
+`scripts/promote.mjs`, which re-checks the approval, checks and ancestry and moves the branch with a GitHub App token;
+nobody can push to these branches by hand. To see what it would say without changing anything:
 
 ```sh
-node scripts/promote.mjs <pr-number>          # report only
-node scripts/promote.mjs <pr-number> --push   # fast-forward the base branch
+node scripts/promote.mjs <pr-number>
 ```
 
 GitHub then marks the pull request merged. **Do not use the merge button on a promotion:** "Rebase and merge"

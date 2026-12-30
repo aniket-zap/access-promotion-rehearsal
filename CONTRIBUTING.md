@@ -26,7 +26,7 @@ Security issues are not reported through pull requests or public issues; see
 Work on a branch cut from `dev` and open the pull request against `dev`. Code then flows `dev` → `staging` →
 `main` by pull request: `staging` accepts pull requests only from `dev`, and `main` only from `staging` (the
 `branch-source` check enforces this). Pull requests into `dev` are rebase-merged. Promotions are
-fast-forwards made by a maintainer with `scripts/promote.mjs`; there are no merge commits.
+fast-forwards made by the Promote workflow (`scripts/promote.mjs`); there are no merge commits.
 
 ## Workflow
 

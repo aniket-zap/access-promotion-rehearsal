@@ -13,6 +13,8 @@ export const ENVIRONMENT = 'npm-publish';
 /** The only branch the release runs on (`dev` -> `staging` -> `main`). */
 export const RELEASE_BRANCH = 'main';
 const PROTECTED_BRANCHES = ['dev', 'staging', 'main'];
+/** Branches the promotion App fast-forwards; it is the only bypass actor accepted, and only there. */
+const PROMOTION_BRANCHES = ['staging', 'main'];
 /** Rules that keep history linear; nobody may bypass them. */
 const HISTORY_RULES = ['deletion', 'non_fast_forward', 'required_linear_history'];
 /** Status checks each promotion branch must require. */
@@ -46,6 +48,22 @@ function covering(rulesets, branch, defaultBranch) {
       r.target === 'branch' &&
       r.enforcement === 'active' &&
       includes(r, `refs/heads/${branch}`, defaultBranch)
+  );
+}
+
+/**
+ * The rulesets whose rules really hold on `branch`: no bypass actor at all, or,
+ * on a promotion branch, only the promotion App. An unreadable bypass list does
+ * not count.
+ */
+function enforced(rulesets, branch, defaultBranch, promotionAppId) {
+  const isPromotionApp = (a) =>
+    PROMOTION_BRANCHES.includes(branch) &&
+    a.actor_type === 'Integration' &&
+    promotionAppId != null &&
+    a.actor_id === promotionAppId;
+  return covering(rulesets, branch, defaultBranch).filter(
+    (r) => Array.isArray(r.bypass_actors) && r.bypass_actors.every(isPromotionApp)
   );
 }
 
@@ -87,7 +105,7 @@ function checkActionsApproval(read) {
   };
 }
 
-function checkBranchRulesets(read, repoRead) {
+function checkBranchRulesets(read, repoRead, appId) {
   const check = 'dev, staging and main require last-push approval, thread resolution and code-owner review';
   if (!read.ok) return { check, ok: false, detail: unreadable('rulesets', read) };
   if (!repoRead.ok) return { check, ok: false, detail: unreadable('the repository', repoRead) };
@@ -98,7 +116,7 @@ function checkBranchRulesets(read, repoRead) {
     'require_code_owner_review',
   ];
   const missing = PROTECTED_BRANCHES.flatMap((branch) => {
-    const params = rulesOf(covering(read.data, branch, defaultBranch), 'pull_request').map(
+    const params = rulesOf(enforced(read.data, branch, defaultBranch, appId), 'pull_request').map(
       (r) => r.parameters ?? {}
     );
     const off = options.filter((o) => !params.some((p) => p[o] === true));
@@ -109,7 +127,7 @@ function checkBranchRulesets(read, repoRead) {
     : { check, ok: false, detail: `missing: ${missing.join('; ')}` };
 }
 
-function checkMergeMethods(read, repoRead) {
+function checkMergeMethods(read, repoRead, appId) {
   const check = 'dev, staging and main are rebase-only, with linear history that nobody can bypass';
   if (!read.ok) return { check, ok: false, detail: unreadable('rulesets', read) };
   if (!repoRead.ok) return { check, ok: false, detail: unreadable('the repository', repoRead) };
@@ -127,12 +145,15 @@ function checkMergeMethods(read, repoRead) {
       .filter(Array.isArray)
       .reduce((acc, methods) => acc.filter((m) => methods.includes(m)), repoAllowed);
     const unbypassable = applying.filter((r) => r.bypass_actors?.length === 0).flatMap(ruleTypes);
+    const holding = enforced(read.data, branch, repo.default_branch, appId);
+    const broad = applying.filter((r) => r.bypass_actors?.length > 0 && !holding.includes(r));
     const absent = HISTORY_RULES.filter((t) => !unbypassable.includes(t));
     return [
       ...(sameSet(allowed, ['rebase'])
         ? []
         : [`${branch} allows [${allowed.join(', ')}], expected [rebase]`]),
       ...(absent.length === 0 ? [] : [`${branch} can lose ${absent.join(', ')}`]),
+      ...broad.map((r) => `${branch}: "${r.name}" can be bypassed by more than the promotion App`),
     ];
   });
   return wrong.length === 0
@@ -140,12 +161,15 @@ function checkMergeMethods(read, repoRead) {
     : { check, ok: false, detail: wrong.join('; ') };
 }
 
-function checkRequiredChecks(read, repoRead) {
+function checkRequiredChecks(read, repoRead, appId) {
   const check = 'staging and main require branch-source, and main requires the four CI checks';
   if (!read.ok) return { check, ok: false, detail: unreadable('rulesets', read) };
   if (!repoRead.ok) return { check, ok: false, detail: unreadable('the repository', repoRead) };
   const missing = Object.entries(REQUIRED_CHECKS).flatMap(([branch, want]) => {
-    const have = rulesOf(covering(read.data, branch, repoRead.data.default_branch), 'required_status_checks')
+    const have = rulesOf(
+      enforced(read.data, branch, repoRead.data.default_branch, appId),
+      'required_status_checks'
+    )
       .flatMap((r) => r.parameters?.required_status_checks ?? [])
       .map((c) => c.context);
     const absent = want.filter((c) => !have.includes(c));
@@ -243,16 +267,17 @@ function checkSecrets(read) {
  * One result per release-path setting.
  *
  * @param snapshot `{ repository, rulesets, workflowPermissions, codeowners, environment, branchPolicies, secrets }`
- * @param options `{ maintainers: string[] }` GitHub logins that own the release path
+ * @param options `{ maintainers: string[], promotionAppId?: number | null }` GitHub logins that own the release
+ *   path, and the ID of the only App allowed to bypass the promotion branches' rules
  */
 export function evaluateSettings(snapshot, options) {
-  const { maintainers } = options;
+  const { maintainers, promotionAppId = null } = options;
   return [
     checkTagRuleset(snapshot.rulesets),
     checkActionsApproval(snapshot.workflowPermissions),
-    checkBranchRulesets(snapshot.rulesets, snapshot.repository),
-    checkMergeMethods(snapshot.rulesets, snapshot.repository),
-    checkRequiredChecks(snapshot.rulesets, snapshot.repository),
+    checkBranchRulesets(snapshot.rulesets, snapshot.repository, promotionAppId),
+    checkMergeMethods(snapshot.rulesets, snapshot.repository, promotionAppId),
+    checkRequiredChecks(snapshot.rulesets, snapshot.repository, promotionAppId),
     checkCodeowners(snapshot.codeowners, maintainers),
     checkEnvironment(snapshot.environment, snapshot.branchPolicies, maintainers),
     checkSecrets(snapshot.secrets),

@@ -7,9 +7,9 @@
  * Usage:
  *   node scripts/promote.mjs <pr-number> [--repo owner/name] [--push]
  *
- * Without --push it only reports. The push needs a maintainer who may bypass
- * the pull request ruleset; it is never forced. A push to `main` starts
- * Publish, which the other maintainer then approves.
+ * Without --push it only reports. --push is for the Promote workflow, whose
+ * GitHub App is the only identity the rulesets let through; it is never forced.
+ * A push to `main` starts Publish, which the other maintainer then approves.
  *
  * Exit codes: 0 ready or pushed, 1 refused or failed, 2 usage error.
  */
@@ -35,38 +35,47 @@ const run = (command, argv) => execFileSync(command, argv, { encoding: 'utf8' })
 const json = (argv) => JSON.parse(run('gh', argv));
 
 const fields = 'state,isDraft,baseRefName,headRefName,headRefOid,isCrossRepository,reviews,statusCheckRollup';
-const pr = json(['pr', 'view', String(number), '--repo', repo, '--json', fields]);
 const [owner, name] = repo.split('/');
 const query = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
   pullRequest(number:$number){reviewThreads(first:100){nodes{isResolved} pageInfo{hasNextPage}}}}}`;
-const threads = json([
-  'api',
-  'graphql',
-  '-f',
-  `query=${query}`,
-  '-f',
-  `owner=${owner}`,
-  '-f',
-  `name=${name}`,
-  '-F',
-  `number=${number}`,
-]).data.repository.pullRequest.reviewThreads;
+// In the workflow the token is the App's, so the person is passed in.
+const actor = process.env.PROMOTION_ACTOR || json(['api', 'user']).login;
 
-const problems = promotionProblems({
-  pr,
-  compare: json(['api', `repos/${repo}/compare/${pr.baseRefName}...${pr.headRefOid}`]),
-  // More than one page cannot be verified here, so it counts as unresolved.
-  unresolvedThreads:
-    threads.nodes.filter((t) => !t.isResolved).length + (threads.pageInfo.hasNextPage ? 1 : 0),
-  headMessage: json(['api', `repos/${repo}/commits/${pr.headRefOid}`]).commit.message,
-  actor: json(['api', 'user']).login,
-  maintainers: MAINTAINERS,
-});
-
-if (problems.length > 0) {
-  for (const p of problems) console.log(`promote: REFUSED ${p}`);
-  process.exit(1);
+/** Reads the pull request as it is now and stops unless every check passes. */
+function evaluate() {
+  const pr = json(['pr', 'view', String(number), '--repo', repo, '--json', fields]);
+  const threads = json([
+    'api',
+    'graphql',
+    '-f',
+    `query=${query}`,
+    '-f',
+    `owner=${owner}`,
+    '-f',
+    `name=${name}`,
+    '-F',
+    `number=${number}`,
+  ]).data.repository.pullRequest.reviewThreads;
+  const [last] = json(['api', `repos/${repo}/activity?ref=refs/heads/${pr.headRefName}&per_page=1`]);
+  const problems = promotionProblems({
+    pr,
+    compare: json(['api', `repos/${repo}/compare/${pr.baseRefName}...${pr.headRefOid}`]),
+    // More than one page cannot be verified here, so it counts as unresolved.
+    unresolvedThreads:
+      threads.nodes.filter((t) => !t.isResolved).length + (threads.pageInfo.hasNextPage ? 1 : 0),
+    headMessage: json(['api', `repos/${repo}/commits/${pr.headRefOid}`]).commit.message,
+    actor,
+    lastPush: { after: last?.after, actor: last?.actor?.login },
+    maintainers: MAINTAINERS,
+  });
+  if (problems.length > 0) {
+    for (const p of problems) console.log(`promote: REFUSED ${p}`);
+    process.exit(1);
+  }
+  return pr;
 }
+
+const pr = evaluate();
 const target = `refs/heads/${pr.baseRefName}`;
 if (!push) {
   console.log(`promote: ready. --push would fast-forward ${target} to ${pr.headRefOid}.`);
@@ -74,5 +83,10 @@ if (!push) {
 }
 const url = `https://github.com/${repo}.git`;
 run('git', ['fetch', '--quiet', url, pr.headRefName]);
+// Check again right before moving the branch: a review or check may have changed.
+if (evaluate().headRefOid !== pr.headRefOid) {
+  console.log('promote: REFUSED the head changed while promoting');
+  process.exit(1);
+}
 run('git', ['push', url, `${pr.headRefOid}:${target}`]);
 console.log(`promote: ${target} is now ${pr.headRefOid}.`);

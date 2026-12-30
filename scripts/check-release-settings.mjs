@@ -23,6 +23,8 @@ import { ENVIRONMENT, evaluateSettings } from './release-settings-lib.mjs';
 
 /** GitHub logins that own the release path (maintainer decision, 9 Dec 2026). */
 const MAINTAINERS = ['aniket-zap', 'sudhanshu-zap'];
+/** ID of the GitHub App that fast-forwards promotions; null until it is created, so any bypass fails. */
+const PROMOTION_APP_ID = null;
 const USAGE =
   'usage: check-release-settings.mjs [--repo owner/name] [--ref <branch>] [--snapshot <file>] [--write-snapshot <file>]';
 
@@ -110,7 +112,7 @@ if (snapshotFile) {
 const writeTo = option('--write-snapshot');
 if (writeTo) writeFileSync(writeTo, `${JSON.stringify(snapshot, null, 2)}\n`);
 
-const results = evaluateSettings(snapshot, { maintainers: MAINTAINERS });
+const results = evaluateSettings(snapshot, { maintainers: MAINTAINERS, promotionAppId: PROMOTION_APP_ID });
 for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.check} — ${r.detail}`);
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\ncheck-release-settings: ${results.length - failed} passed, ${failed} failed`);
