@@ -49,7 +49,8 @@ as ESM and CommonJS with type declarations.
 
 Code flows `dev` → `main`, always by pull request:
 
-- **`dev`** (the default branch) receives work. Cut feature branches from it and open pull requests against it.
+- **`dev`** receives work. Cut feature branches from it and open pull requests against it (choose it as the base:
+  GitHub's default branch is still `main`).
 - **`main`** is what is released. It receives pull requests only from `dev`.
 
 Pull requests are merged with **rebase merge only**; there are no squash or merge commits. A release is a

@@ -34,7 +34,7 @@ if (rest.length !== 1 || !Number.isInteger(number) || number < 1 || !repo?.inclu
 const run = (command, argv) => execFileSync(command, argv, { encoding: 'utf8' });
 const json = (argv) => JSON.parse(run('gh', argv));
 
-const fields = 'state,isDraft,baseRefName,headRefName,headRefOid,isCrossRepository,reviews,statusCheckRollup';
+const fields = 'state,isDraft,baseRefName,headRefName,headRefOid,isCrossRepository,reviews,author';
 const [owner, name] = repo.split('/');
 const query = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
   pullRequest(number:$number){reviewThreads(first:100){nodes{isResolved} pageInfo{hasNextPage}}}}}`;
@@ -54,8 +54,15 @@ function evaluate() {
     `number=${number}`,
   ]).data.repository.pullRequest.reviewThreads;
   const [last] = json(['api', `repos/${repo}/activity?ref=refs/heads/${pr.headRefName}&per_page=1`]);
+  const checkRuns = json([
+    'api',
+    '--paginate',
+    '--slurp',
+    `repos/${repo}/commits/${pr.headRefOid}/check-runs?per_page=100`,
+  ]).flatMap((page) => page.check_runs);
   const problems = promotionProblems({
     pr,
+    checkRuns,
     compare: json(['api', `repos/${repo}/compare/${pr.baseRefName}...${pr.headRefOid}`]),
     // More than one page cannot be verified here, so it counts as unresolved.
     unresolvedThreads:

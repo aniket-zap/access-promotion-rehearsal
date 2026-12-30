@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
-import { CHECKS, promotionProblems, type PromotionInput } from '../../scripts/promote-lib.mjs';
+import {
+  CHECKS,
+  GITHUB_ACTIONS_APP_ID,
+  promotionProblems,
+  type PromotionInput,
+} from '../../scripts/promote-lib.mjs';
+
+const run = (id: number, name: string, conclusion: string, app = GITHUB_ACTIONS_APP_ID) => ({
+  id,
+  name,
+  conclusion,
+  app: { id: app },
+});
 
 function ready(): PromotionInput {
   return {
@@ -12,8 +24,9 @@ function ready(): PromotionInput {
       headRefOid: 'abc',
       isCrossRepository: false,
       reviews: [{ author: { login: 'second' }, state: 'APPROVED', commit: { oid: 'abc' } }],
-      statusCheckRollup: CHECKS.map((name) => ({ name, conclusion: 'SUCCESS' })),
+      author: { is_bot: false },
     },
+    checkRuns: CHECKS.map((name, i) => run(i + 10, name, 'success')),
     compare: { status: 'ahead', behind_by: 0 },
     unresolvedThreads: 0,
     headMessage: 'feat: something',
@@ -25,6 +38,21 @@ function ready(): PromotionInput {
 describe('promotionProblems', () => {
   it('allows an approved, green, fast-forward promotion', () => {
     expect(promotionProblems(ready())).toEqual([]);
+  });
+
+  it('lets a passing rerun replace an earlier failure', () => {
+    const input = ready();
+    input.checkRuns.push(run(1, 'test', 'failure'));
+    expect(promotionProblems(input)).toEqual([]);
+  });
+
+  it('does not let a draft review replace a verdict', () => {
+    const input = ready();
+    input.pr.reviews.push({ author: { login: 'second' }, state: 'PENDING' });
+    expect(promotionProblems(input)).toEqual([]);
+    input.pr.reviews.unshift({ author: { login: 'third' }, state: 'CHANGES_REQUESTED' });
+    input.pr.reviews.push({ author: { login: 'third' }, state: 'PENDING' });
+    expect(promotionProblems(input)).toEqual(['a reviewer has requested changes']);
   });
 
   it.each<[string, (i: PromotionInput) => void, RegExp]>([
@@ -46,7 +74,18 @@ describe('promotionProblems', () => {
       /requested changes/,
     ],
     ['an open thread', (i) => (i.unresolvedThreads = 1), /unresolved review thread/],
-    ['a missing check', (i) => i.pr.statusCheckRollup.pop(), /checks not green: branch-source/],
+    ['a missing check', (i) => i.checkRuns.pop(), /checks not green: branch-source/],
+    [
+      'a check that failed on rerun',
+      (i) => i.checkRuns.push(run(99, 'test', 'failure')),
+      /checks not green: test/,
+    ],
+    [
+      'a check from another app',
+      (i) => (i.checkRuns[0] = run(10, 'test', 'success', 1)),
+      /checks not green: test/,
+    ],
+    ['a pull request opened by a bot', (i) => (i.pr.author.is_bot = true), /a bot opened/],
     ['a skip marker', (i) => (i.headMessage = 'chore: x [skip ci]'), /skip marker/],
   ])('refuses %s', (_name, change, message) => {
     const input = ready();
